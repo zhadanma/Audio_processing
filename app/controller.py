@@ -295,6 +295,21 @@ class AppController(QObject):
         self.settings.master_volume_db = float(db)
         self.engine.set_master_db(db)
 
+    # ---------- 循环区间（FR-306） ----------
+    def set_loop(self, start_s: float, end_s: float) -> None:
+        self.engine.set_loop(start_s, end_s)
+
+    def set_loop_enabled(self, enabled: bool) -> None:
+        self.engine.set_loop_enabled(enabled)
+
+    def clear_loop(self) -> None:
+        self.engine.clear_loop()
+
+    @property
+    def loop(self) -> tuple[float, float, bool]:
+        return (self.engine.loop_start_s, self.engine.loop_end_s,
+                self.engine.loop_enabled)
+
     # ---------- 混音参数 ----------
     def set_track_mix(self, key: str, *, gain_db: float | None = None,
                       muted: bool | None = None, soloed: bool | None = None) -> None:

@@ -100,6 +100,8 @@ class WaveformView(pg.PlotWidget):
         self.addItem(self.playhead)
         self.playhead.sigPositionChanged.connect(self._on_playhead_dragged)
 
+        self._loop_item: pg.LinearRegionItem | None = None
+
         self.empty_hint = pg.TextItem("导入歌曲并分离后，这里显示 6 轨波形",
                                       color="#7c8592", anchor=(0.5, 0.5))
         self.addItem(self.empty_hint)
@@ -187,6 +189,27 @@ class WaveformView(pg.PlotWidget):
 
     def set_follow(self, follow: bool) -> None:
         self._follow = bool(follow)
+
+    # ---------- 循环区间（FR-306） ----------
+    def set_loop(self, start_s: float, end_s: float) -> None:
+        """在波形上标出 A/B 循环区间；参数非法时清除标记。"""
+        if end_s - start_s < 0.05:
+            self.clear_loop()
+            return
+        if self._loop_item is None:
+            self._loop_item = pg.LinearRegionItem(
+                values=(start_s, end_s), movable=False,
+                brush=pg.mkBrush(88, 166, 255, 35),
+                pen=pg.mkPen(88, 166, 255, 120))
+            self._loop_item.setZValue(-1)
+            self.addItem(self._loop_item)
+        else:
+            self._loop_item.setRegion((start_s, end_s))
+
+    def clear_loop(self) -> None:
+        if self._loop_item is not None:
+            self.removeItem(self._loop_item)
+            self._loop_item = None
 
     def _ensure_visible(self, seconds: float) -> None:
         (x0, x1), _ = self.viewRange()

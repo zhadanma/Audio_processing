@@ -46,6 +46,9 @@ class AudioEngine(QObject):
         self._stream: sd.OutputStream | None = None
         self._playing = False
         self._end_reached = False
+        self.loop_enabled = False
+        self.loop_start_s = 0.0
+        self.loop_end_s = 0.0
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
@@ -132,7 +135,8 @@ class AudioEngine(QObject):
         if self._playing:
             return
         if self.mixer.at_end:
-            self.mixer.seek(0)
+            start = self.loop_start_s if self.loop_enabled else 0.0
+            self.mixer.seek(int(round(start * self.sample_rate)))
         try:
             self._open_stream()
         except Exception as exc:
@@ -187,6 +191,25 @@ class AudioEngine(QObject):
         if self.mixer is not None:
             self.mixer.set_master_db(db)
 
+    # ---------- 循环区间（FR-306） ----------
+    def set_loop(self, start_s: float, end_s: float) -> None:
+        """设置 A/B 循环区间；区间非法（B ≤ A）时关闭循环。"""
+        start = max(0.0, float(start_s))
+        end = min(float(end_s), self.duration_s or float(end_s))
+        if end - start < 0.05:
+            self.loop_enabled = False
+            self.loop_start_s = self.loop_end_s = 0.0
+            return
+        self.loop_start_s = start
+        self.loop_end_s = end
+
+    def set_loop_enabled(self, enabled: bool) -> None:
+        self.loop_enabled = bool(enabled) and self.loop_end_s > self.loop_start_s
+
+    def clear_loop(self) -> None:
+        self.loop_enabled = False
+        self.loop_start_s = self.loop_end_s = 0.0
+
     # ---------- 内部 ----------
     def _open_stream(self) -> None:
         if self._stream is not None:
@@ -216,9 +239,12 @@ class AudioEngine(QObject):
         if self.mixer is None or self._end_reached:
             outdata.fill(0)
             raise sd.CallbackStop()
+        # 循环区间：到 B 点就跳回 A 点（在回调线程里做，避免 UI 定时器的抖动）
+        if self.loop_enabled and self.mixer.position_s >= self.loop_end_s:
+            self.mixer.seek(int(round(self.loop_start_s * self.sample_rate)))
         block = self.mixer.render(frames)
         outdata[:] = block
-        if self.mixer.at_end:
+        if self.mixer.at_end and not self.loop_enabled:
             self._end_reached = True
 
     def _tick(self) -> None:

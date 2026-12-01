@@ -40,18 +40,23 @@ from app.ui.waveform import PeakLoader, WaveformView
 
 
 class TransportBar(QWidget):
-    """传输条：播放控制 + 时间显示 + 进度拖动 + 主音量。"""
+    """传输条：播放控制 + 时间显示 + 进度拖动 + A/B 循环 + 主音量。"""
 
     playToggled = Signal(bool)
     stopRequested = Signal()
     seekRequested = Signal(float)          # 0..1 归一化位置
     masterVolumeChanged = Signal(float)    # dB
+    loopARequested = Signal()
+    loopBRequested = Signal()
+    loopToggled = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._playing = False
         self._duration = 0.0
         self._dragging = False
+        self._loop_a: float | None = None
+        self._loop_b: float | None = None
 
         self.play_btn = QPushButton("▶")
         self.play_btn.setFixedWidth(40)
@@ -74,6 +79,26 @@ class TransportBar(QWidget):
         self.position.sliderReleased.connect(self._on_slider_released)
         self.position.sliderMoved.connect(self._on_slider_moved)
 
+        self.loop_a_btn = QPushButton("A")
+        self.loop_a_btn.setFixedWidth(28)
+        self.loop_a_btn.setToolTip("把 A 点设在当前播放位置")
+        self.loop_a_btn.clicked.connect(self.loopARequested.emit)
+
+        self.loop_b_btn = QPushButton("B")
+        self.loop_b_btn.setFixedWidth(28)
+        self.loop_b_btn.setToolTip("把 B 点设在当前播放位置")
+        self.loop_b_btn.clicked.connect(self.loopBRequested.emit)
+
+        self.loop_btn = QPushButton("循环")
+        self.loop_btn.setCheckable(True)
+        self.loop_btn.setFixedWidth(52)
+        self.loop_btn.setEnabled(False)
+        self.loop_btn.setToolTip("在 A/B 之间循环播放")
+        self.loop_btn.toggled.connect(self.loopToggled.emit)
+
+        self.loop_label = QLabel("")
+        self.loop_label.setMinimumWidth(120)
+
         self.volume_label = QLabel("主音量")
         self.volume = QSlider(Qt.Orientation.Horizontal)
         self.volume.setRange(-600, 120)          # -60.0 dB ~ +12.0 dB（FR-305）
@@ -89,6 +114,10 @@ class TransportBar(QWidget):
         layout.addWidget(self.stop_btn)
         layout.addWidget(self.time_label)
         layout.addWidget(self.position, 1)
+        layout.addWidget(self.loop_a_btn)
+        layout.addWidget(self.loop_b_btn)
+        layout.addWidget(self.loop_btn)
+        layout.addWidget(self.loop_label)
         layout.addWidget(self.volume_label)
         layout.addWidget(self.volume)
 
@@ -133,6 +162,32 @@ class TransportBar(QWidget):
         self.volume.setValue(int(round(db * 10)))
         self.volume.blockSignals(False)
 
+    # ---------- 循环 ----------
+    def set_loop_points(self, a: float | None, b: float | None) -> None:
+        self._loop_a, self._loop_b = a, b
+        ready = a is not None and b is not None and b - a > 0.05
+        self.loop_btn.setEnabled(ready)
+        if ready:
+            self.loop_label.setText(f"A {self._fmt_time(a)} – B {self._fmt_time(b)}")
+        else:
+            self.loop_label.setText("A – B")
+            self.loop_btn.blockSignals(True)
+            self.loop_btn.setChecked(False)
+            self.loop_btn.blockSignals(False)
+
+    @property
+    def loop_enabled(self) -> bool:
+        return self.loop_btn.isChecked()
+
+    def set_loop_enabled(self, enabled: bool) -> None:
+        self.loop_btn.blockSignals(True)
+        self.loop_btn.setChecked(bool(enabled))
+        self.loop_btn.blockSignals(False)
+
+    @staticmethod
+    def _fmt_time(seconds: float) -> str:
+        return f"{int(seconds) // 60:02d}:{int(seconds) % 60:02d}"
+
     def _render_time(self, current_s: float) -> None:
         fmt = lambda s: f"{int(s) // 60:02d}:{int(s) % 60:02d}"      # noqa: E731
         self.time_label.setText(f"{fmt(max(0.0, current_s))} / {fmt(self._duration)}")
@@ -148,6 +203,8 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self._peaks_key: tuple[str, ...] | None = None
         self._peaks_loader: PeakLoader | None = None
+        self._loop_a: float | None = None
+        self._loop_b: float | None = None
         self.setWindowTitle("音频分轨处理")
         self.resize(1360, 840)
 
@@ -263,6 +320,9 @@ class MainWindow(QMainWindow):
         self.transport.stopRequested.connect(self._on_stop)
         self.transport.seekRequested.connect(self._on_seek_fraction)
         self.transport.masterVolumeChanged.connect(self._on_master_volume)
+        self.transport.loopARequested.connect(self._on_loop_a)
+        self.transport.loopBRequested.connect(self._on_loop_b)
+        self.transport.loopToggled.connect(self._on_loop_toggled)
 
         self.waveform.seekRequested.connect(self._on_seek_seconds)
         self.track_panel.trackChanged.connect(self._on_track_changed)
@@ -311,6 +371,7 @@ class MainWindow(QMainWindow):
         self._add_shortcut("Left", lambda: self._nudge(-5.0))
         self._add_shortcut("Right", lambda: self._nudge(5.0))
         self._add_shortcut("M", self._toggle_mute_current)
+        self._add_shortcut("L", self._toggle_loop)
 
     def _add_shortcut(self, key: str, slot) -> None:
         action = QAction(self)
@@ -318,6 +379,43 @@ class MainWindow(QMainWindow):
         action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         action.triggered.connect(slot)
         self.addAction(action)
+
+    # ---------- 循环区间 ----------
+    def _on_loop_a(self) -> None:
+        if self.controller is None:
+            return
+        self._loop_a = self.controller.engine.position_s
+        self._apply_loop()
+
+    def _on_loop_b(self) -> None:
+        if self.controller is None:
+            return
+        self._loop_b = self.controller.engine.position_s
+        self._apply_loop()
+
+    def _apply_loop(self) -> None:
+        if self.controller is None:
+            return
+        a, b = self._loop_a, self._loop_b
+        if a is not None and b is not None and b > a + 0.05:
+            self.controller.set_loop(a, b)
+            self.controller.set_loop_enabled(self.transport.loop_enabled)
+            self.waveform.set_loop(a, b)
+        elif a is not None and b is not None:
+            self.statusBar().showMessage("B 点必须晚于 A 点，已取消循环")
+            self.controller.clear_loop()
+            self.waveform.clear_loop()
+        self.transport.set_loop_points(a, b)
+
+    def _on_loop_toggled(self, enabled: bool) -> None:
+        if self.controller is None:
+            return
+        self.controller.set_loop_enabled(enabled)
+        self.statusBar().showMessage("A/B 循环开" if enabled else "A/B 循环关")
+
+    def _toggle_loop(self) -> None:
+        if self.transport.loop_btn.isEnabled():
+            self.transport.loop_btn.toggle()
 
     # ---------- 控制器接线 ----------
     def _connect_controller(self) -> None:
@@ -454,6 +552,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"音频分轨处理 — {project.name}")
         self.transport.set_duration(project.source.duration_s)
         self.transport.set_position(0.0)
+        self._loop_a = self._loop_b = None
+        self.transport.set_loop_points(None, None)
+        self.waveform.clear_loop()
 
     def _on_mix_changed(self, resolved: ResolvedMix | None) -> None:
         if resolved is None:
