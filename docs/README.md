@@ -9,15 +9,16 @@
 | [01 需求规格说明书](01-requirements.md) | 功能需求（FR）、非功能需求（NFR）、UI 与格式要求、优先级 | v0.1 待评审 |
 | [02 架构设计](02-architecture.md) | 技术选型决策、模块划分、接口设计、线程模型、数据格式、风险 | v0.1 待评审 |
 | [03 开发计划](03-development-plan.md) | 环境搭建、M0~M3 里程碑、QA 清单、依赖基线 | v0.1 待评审 |
+| [04 M0 结论报告](04-m0-report.md) | 环境、模型选型、性能基线、质量结论、遗留问题 | **M0 已关闭** |
 | [quality-log](quality-log.md) | 模型版本、耗时、显存、听感与技术结论的追加记录 | 持续更新 |
 | [model-manifest](model-manifest.md) | 模型来源、体积、SHA256、许可状态与重新获取方式 | 持续更新 |
 
-建议阅读顺序：需求 → 架构 → 开发计划 → quality-log。
+建议阅读顺序：需求 → 架构 → 开发计划 → [M0 结论](04-m0-report.md) → quality-log。
 
 ## 关键决策速览
 
-- **形态**：Windows 11 桌面应用，Python 3.11 + PySide6（Qt6）
-- **分离（双档位）**：标准模式 `htdemucs_6s` 直接六轨；高质量模式先 BS-RoFormer 出人声/伴奏，再让 `htdemucs_6s` 在伴奏上拆五轨（听感更好，耗时约 2.5 倍）
+- **形态**：Windows 11 桌面应用，Python 3.12 + PySide6（Qt6）
+- **分离**：一级 **6 轨 BS-RoFormer**（人声/鼓/贝斯/吉他/钢琴/其他），六轨求和残差 -30.2 dB；`htdemucs_6s` 与 2 轨级联作为回退/实验分支
 - **细分**：DrumSep 拆鼓（4 轨，与 FR-204 的 6 轨不符）；Karaoke 未验证
 - **播放**：sounddevice 实时多轨混音，逐轨增益/静音/独奏零成本生效
 - **存储**：FLAC stem 文件 + 自包含项目文件夹（`project.json`）
@@ -25,23 +26,18 @@
 
 ## 当前状态
 
-- 文档：v0.1 初稿（2026-11-24），待评审
-- 代码：M0 验证脚本已就位（`scripts/m0_check.py`、`scripts/m0_analyze.py`），应用代码（`app/`）尚未开始
-- M0：**流水线与性能均已验证**
-  - 直接 6 轨：5.7 分钟歌曲 52.3 s（batch 1），显存 6.7 GB
-  - 级联 6 轨：196.1 s + 46.9 s，显存 3.7 / 3.2 GB，听感更好（用户判定，2026-12-01）
-  - 鼓组细分：59.5~68.7 s，显存 5.2~6.3 GB
-  - 详见 [quality-log](quality-log.md)
-- 尚未完成：Karaoke 模型验证、依赖版本锁定（`pyproject.toml`）、级联权重许可澄清
-- 下一步：M0 收尾（Karaoke + 依赖锁定）→ M1 MVP
+- **M0 已关闭**（2026-12-01）：一级分离 72.0 s / 4.9 GB，鼓组细分 57.2 s，试听通过，依赖已锁定（`pyproject.toml`）
+- 代码：验证脚本 `scripts/m0_check.py`、`scripts/m0_analyze.py` 已就位；**应用代码（`app/`）尚未开始**
+- 下一步：**M1 MVP** —— 应用骨架 → 导入 → 分离（接入 6 轨 RoFormer 适配器）→ 播放调音 → 导出
 
 ## 待决定事项
 
 - 需求文档 §9：Q-1 ~ Q-5
 - 架构文档 §14：O-1 ~ O-5
-- M0 实测后新增：
-  - Python 3.11 还是 3.12 作为交付基线
-  - 8 GB 显存下的默认推理 batch（实测 batch 1 既快又安全）
-  - NFR-1 需改为双档位：标准 ≤90 s、高质量 ≤240 s
-  - FR-204 的 6 轨鼓组如何改写（实际只有 4 轨）
-  - `bs_roformer_ep317` 许可未标注，发布前必须澄清
+- M0 遗留（详见 [04-m0-report §6](04-m0-report.md)）：
+  - `bs_roformer_sw6` 许可 unknown，且依赖第三方镜像 → 发布阻断项
+  - Karaoke 模型未验证（FR-205）
+  - DrumSep 只有 4 轨，FR-204 的 6 轨鼓组需改写
+  - Python 基线定 3.12（文档原写 3.11，需回填 NFR-3）
+  - ffmpeg 不在 PATH 且为 GPL 构建，分发需换 LGPL 并内置
+  - MSST 输出 16-bit WAV，需统一转 FLAC（AD-4）

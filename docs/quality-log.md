@@ -272,3 +272,27 @@
 1. 试听确认后，把 `--roformer6` 设为默认并重测性能基线（NFR-1 需重新校准）；
 2. 许可 unknown，发布前必须澄清（NFR-7）；
 3. 模型来源脆弱（原作者账号已注销，当前依赖第三方镜像），需本地归档并锁定校验和，同时准备备用源。
+
+---
+
+### 2026-12-01 · M0 定案（6 轨 BS-RoFormer 通过试听）
+
+**试听结论**：用户确认"这次的效果非常好"，6 轨 BS-RoFormer 通过。
+
+**已落实的变更**
+
+1. `scripts/m0_check.py` 的默认一级分离改为 **6 轨 BS-RoFormer**；`htdemucs_6s` 退为 `--demucs6`（兼容 / CPU 回退 / 对照）；`--cascade`（2 轨版）保留为实验分支。
+2. 依赖锁定：新增 `pyproject.toml`，按 `.scratch/m0-venv` 实测版本精确固定（torch 2.14.1、torchaudio 2.11.0、demucs 4.0.1、beartype 0.23.1、rotary-embedding-torch 0.9.2、numpy 2.5.2 等）。
+3. M0 结论汇总为 [04-m0-report](04-m0-report.md)，M0 阶段关闭。
+
+**最终性能基线（340.5 s 歌曲，RTX 4060 Laptop 8 GB）**
+
+| 阶段 | 耗时 | 显存峰值 |
+|---|---|---|
+| 一级 BS-RoFormer 6 轨 | 72.0 s | 4886 MB |
+| 鼓组细分 DrumSep（batch 1） | 57.2 s | 5672 MB |
+| **合计** | **129.2 s** | 5672 MB |
+
+折算 4 分钟歌曲：一级约 50 s（满足 NFR-1 的 ≤90 s），加鼓组细分约 91 s。
+
+**遗留**：许可 unknown（M0-1）、Karaoke 未验证（M0-2）、DrumSep 只有 4 轨（M0-3）、Python 版本基线待定（M0-4）、ffmpeg 许可与路径（M0-5）、输出格式需统一转 FLAC（M0-6）。详见 [04-m0-report §6](04-m0-report.md)。

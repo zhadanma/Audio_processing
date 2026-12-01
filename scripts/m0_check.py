@@ -283,7 +283,9 @@ def main() -> None:
     ap.add_argument("--cascade", action="store_true",
                     help="级联模式：先 BS-RoFormer 出人声/伴奏，再用 htdemucs_6s 在伴奏上拆 5 轨")
     ap.add_argument("--roformer6", action="store_true",
-                    help="用 6 轨 BS-RoFormer 一次出全部六轨（推荐：更快且残差更低）")
+                    help="（已是默认，保留兼容）用 6 轨 BS-RoFormer 一次出全部六轨")
+    ap.add_argument("--demucs6", action="store_true",
+                    help="改用 htdemucs_6s 作为一级分离（兼容/CPU 回退/对照）")
     ap.add_argument("--stage1-chunk", type=float, default=0.0,
                     help="阶段1 分块秒数（0=用配置默认）")
     ap.add_argument("--stage1-batch", type=int, default=0,
@@ -341,10 +343,10 @@ def main() -> None:
         stage1_src = src
         vocals_path: Path | None = None
 
-        if args.roformer6:
-            # 6 轨 BS-RoFormer：一次前向直接出 6 轨，残差比 htdemucs_6s 低一个量级
-            # （-30.5 dB vs -15.9 dB），耗时仅比 htdemucs 高约 20%。
-            print("[m0] 阶段1: BS-RoFormer 六轨分离 ...")
+        if not args.demucs6 and not args.cascade:
+            # 默认路径：6 轨 BS-RoFormer 一次前向出全部 6 轨。
+            # 残差 -30.2 dB（htdemucs_6s 仅 -15.9 dB），耗时约为其 1.2 倍，显存更低。
+            print("[m0] 阶段1: BS-RoFormer 六轨分离（默认）...")
             res1 = run_msst(ROFORMER6, src, out_root / "stage1_roformer6",
                             device=report["env"]["device_used"])
             report["roformer6"] = res1
