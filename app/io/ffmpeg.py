@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.settings import default_app_dir
 
-EXE = "ffmpeg.exe" if __import__("sys").platform == "win32" else "ffmpeg"
-PROBE_EXE = "ffprobe.exe" if __import__("sys").platform == "win32" else "ffprobe"
+EXE = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+PROBE_EXE = "ffprobe.exe" if sys.platform == "win32" else "ffprobe"
 
 
 class FFmpegMissing(RuntimeError):
@@ -39,7 +40,13 @@ def _project_root() -> Path:
 
 
 def find_binary(name: str, manual_path: str | None = None) -> Path | None:
-    """按 内置 → 手动指定 → PATH 的顺序定位可执行文件。"""
+    """按 内置 → 手动指定 → PATH 的顺序定位可执行文件。
+
+    `name` 可以不带 `.exe`：Windows 上会自动补全，否则内置目录永远命中不了。
+    """
+    if sys.platform == "win32" and not name.lower().endswith(".exe"):
+        name = f"{name}.exe"
+
     bundled = _project_root() / "vendor" / "ffmpeg" / name
     if bundled.exists():
         return bundled

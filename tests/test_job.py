@@ -12,7 +12,6 @@ import pytest  # noqa: E402
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.separation.errors import SeparationCancelled, SimpleCancelToken  # noqa: E402
 from app.separation.job import SeparationJob  # noqa: E402
@@ -45,11 +44,6 @@ class FakeAdapter:
             paths[key] = p
         return paths
 
-
-@pytest.fixture(scope="module")
-def qapp():
-    app = QApplication.instance() or QApplication([])
-    yield app
 
 
 def _run(job: SeparationJob, timeout_ms: int = 5000) -> dict:

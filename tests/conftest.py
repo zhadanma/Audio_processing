@@ -18,3 +18,24 @@ from PySide6.QtWidgets import QApplication    # noqa: E402
 def qapp():
     app = QApplication.instance() or QApplication([])
     yield app
+
+@pytest.fixture(scope="session", autouse=True)
+def audio_cleanup(qapp):
+    """测试结束前先关掉 PortAudio：它与 Qt 的销毁顺序颠倒时进程会崩。"""
+    yield
+    try:
+        import sounddevice as sd
+        sd._terminate()
+    except Exception:
+        pass
+@pytest.fixture(scope="session", autouse=True)
+def cleanup_widgets(qapp):
+    """销毁遗留的顶层窗口，避免 Qt 与 Python 收尾顺序颠倒时进程崩溃。"""
+    yield
+    try:
+        for widget in qapp.topLevelWidgets():
+            widget.close()
+            widget.deleteLater()
+        qapp.processEvents()
+    except Exception:
+        pass

@@ -19,6 +19,7 @@ from app.core.audio_engine import AudioEngine
 from app.core.disk_usage import UsageItem, dir_size, project_usage
 from app.core.mix_params import ResolvedMix, resolve_mix, update_track_mix
 from app.core.mixdown import ExportResult
+from app.core.selfcheck import CheckResult, run_selfcheck
 from app.export.job import ExportJob
 from app.io.importer import import_audio, long_audio_hint
 from app.project.project_store import ProjectError, ProjectStore
@@ -28,6 +29,7 @@ from app.separation.adapters.roformer6 import RoFormer6Adapter
 from app.separation.job import SeparationJob
 from app.separation.models import ModelStatus, build_registry, inspect
 from app.settings import Settings, SettingsStore
+from app.user_errors import friendly_error, friendly_failure
 
 log = logging.getLogger("app.controller")
 
@@ -135,7 +137,7 @@ class AppController(QObject):
             return True
         except Exception as exc:
             log.exception("导入失败")
-            self.errorOccurred.emit(f"导入失败：{exc}")
+            self.errorOccurred.emit(f"导入失败：\n{friendly_error(exc)}")
             return False
 
     # ---------- 分离 ----------
@@ -260,7 +262,7 @@ class AppController(QObject):
 
     def _on_job_failed(self, message: str) -> None:
         self.busyChanged.emit(False)
-        self.errorOccurred.emit(message)
+        self.errorOccurred.emit(friendly_failure(message))
         self.statusChanged.emit("分离失败")
 
     def _on_job_cancelled(self) -> None:
@@ -403,7 +405,7 @@ class AppController(QObject):
 
     def _on_export_failed(self, message: str) -> None:
         self.busyChanged.emit(False)
-        self.exportFailed.emit(message)
+        self.exportFailed.emit(friendly_failure(message))
         self.statusChanged.emit("导出失败")
 
     def _on_export_cancelled(self) -> None:
@@ -449,6 +451,19 @@ class AppController(QObject):
     def model_report(self) -> list[ModelStatus]:
         registry = build_registry(self.root, self.adapter.models_dir)
         return [inspect(spec) for spec in registry]
+
+    # ---------- 自检（FR-801） ----------
+    def selfcheck(self) -> list[CheckResult]:
+        return run_selfcheck(self.root, self.adapter.models_dir,
+                             self.store.app_dir, self.settings.ffmpeg_path)
+
+    def mark_selfcheck_done(self) -> None:
+        if not self.settings.selfcheck_done:
+            self.settings.selfcheck_done = True
+            self._save_settings()
+
+    def save_settings(self) -> None:
+        self._save_settings()
 
     # ---------- 磁盘占用（FR-604） ----------
     def usage_report(self) -> list[UsageItem]:
@@ -640,6 +655,12 @@ class AppController(QObject):
             self.export_job.cancel()
         self.engine.shutdown()
         self._save_settings()
+        # PortAudio 若在 Qt 之后销毁，进程退出时会崩（0xC0000409），这里主动释放
+        try:
+            import sounddevice as sd
+            sd._terminate()
+        except Exception:
+            pass
 
     # ---------- 内部 ----------
     def _is_busy(self) -> bool:

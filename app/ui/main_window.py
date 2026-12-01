@@ -10,7 +10,7 @@ import math
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox,
@@ -32,7 +32,9 @@ from app.core.mix_params import ResolvedMix
 from app.core.mixdown import default_export_path
 from app.io.ffmpeg import find_binary
 from app.settings import Settings
+from app.ui.about_dialog import AboutDialog
 from app.ui.export_dialog import ExportDialog
+from app.ui.selfcheck_dialog import SelfcheckDialog
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.track_panel import STEM_ORDER, RowSpec, TrackPanel, label_for
 from app.ui.models_dialog import ModelsDialog
@@ -216,6 +218,7 @@ class MainWindow(QMainWindow):
         self._build_shortcuts()
         if self.controller is not None:
             self._connect_controller()
+            QTimer.singleShot(0, self._maybe_first_run)
         self.statusBar().showMessage("就绪 —— 导入一首歌开始，或打开最近项目")
         self.transport.set_master_db(self.settings.master_volume_db)
 
@@ -259,6 +262,10 @@ class MainWindow(QMainWindow):
 
         self.act_settings = QAction("设置(&P)…", self)
         self.act_settings.triggered.connect(self._on_settings)
+
+        self.act_selfcheck = QAction("运行自检(&K)…", self)
+        self.act_selfcheck.setToolTip("检查模型、ffmpeg、音频输出与计算设备")
+        self.act_selfcheck.triggered.connect(self._on_selfcheck)
 
         self.act_models = QAction("模型状态(&M)…", self)
         self.act_models.setToolTip("查看分离模型是否就绪、所在目录，并校验完整性")
@@ -365,6 +372,7 @@ class MainWindow(QMainWindow):
         m_view.addAction(self.act_zoom_fit)
 
         m_settings = mb.addMenu("设置(&S)")
+        m_settings.addAction(self.act_selfcheck)
         m_settings.addAction(self.act_models)
         m_settings.addAction(self.act_settings)
 
@@ -540,13 +548,32 @@ class MainWindow(QMainWindow):
             return self.controller.clear_cache()
         return self.controller.remove_separation_node(key)
 
-    def _on_about(self) -> None:        QMessageBox.about(
-            self, "关于 音频分轨处理",
-            "音频分轨处理 v0.1（M1）\n\n"
-            "分离：6 轨 BS-RoFormer（MSST）\n"
-            "播放/导出：本地实时混音\n"
-            "音频引擎：sounddevice / PortAudio\n\n"
-            "所有处理均在本机完成，不上传任何音频。")
+    def _on_about(self) -> None:
+        if self.controller is None:
+            return
+        models = [status.spec for status in self.controller.model_report()]
+        dialog = AboutDialog(models, self.controller.store.log_dir(),
+                             self.controller.store.app_dir, self)
+        dialog.exec()
+
+    def _on_selfcheck(self) -> None:
+        self._run_selfcheck(first_run=False)
+
+    def _maybe_first_run(self) -> None:
+        if self.controller is None or self.settings.selfcheck_done:
+            return
+        self._run_selfcheck(first_run=True)
+
+    def _run_selfcheck(self, first_run: bool) -> None:
+        if self.controller is None:
+            return
+        results = self.controller.selfcheck()
+        dialog = SelfcheckDialog(results, rerun_fn=self.controller.selfcheck,
+                                first_run=first_run, parent=self)
+        dialog.exec()
+        if first_run:
+            self.controller.mark_selfcheck_done()
+            self.settings.selfcheck_done = True
 
     def _on_device_changed(self) -> None:
         if self.controller is None:

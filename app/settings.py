@@ -34,6 +34,7 @@ class Settings:
     master_volume_db: float = 0.0        # 主音量                  (FR-305)
     peak_normalize: bool = True           # 导出默认峰值归一化      (FR-501)
     follow_playhead: bool = True          # 波形跟随播放头          (FR-402)
+    selfcheck_done: bool = False          # 是否已完成首次运行自检  (FR-801)
 
     def models_path(self, app_dir: Path) -> Path:
         return Path(self.models_dir) if self.models_dir else app_dir / "models"
