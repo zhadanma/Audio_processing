@@ -1,0 +1,65 @@
+"""应用入口：QApplication、日志、全局异常钩子、主窗口。
+
+启动方式：
+    python -m app.main
+或打包后的可执行文件（M3）。
+"""
+from __future__ import annotations
+
+import logging
+import sys
+import traceback
+from logging.handlers import RotatingFileHandler
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from app.settings import SettingsStore
+from app.ui.main_window import MainWindow
+
+LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+
+
+def setup_logging(log_dir) -> logging.Logger:
+    """日志写入滚动文件（开发计划 §5：%LOCALAPPDATA%/AudioProcessing/logs）。"""
+    log_dir.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(
+        log_dir / "app.log", maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(handler)
+    return logging.getLogger("app")
+
+
+def install_exception_hook(logger: logging.Logger) -> None:
+    """未捕获异常写日志并提示用户，避免静默崩溃（FR-802）。"""
+
+    def hook(exc_type, exc_value, exc_tb) -> None:
+        text = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+        logger.error("未捕获异常:\n%s", text)
+        QMessageBox.critical(
+            None, "发生未预期的错误",
+            f"{exc_type.__name__}: {exc_value}\n\n详细信息已写入日志：\n"
+            f"{logger.handlers[0].baseFilename}")
+
+    sys.excepthook = hook
+
+
+def main() -> int:
+    store = SettingsStore()
+    logger = setup_logging(store.log_dir())
+    settings = store.load()
+    logger.info("应用启动，设置文件 %s", store.path)
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("音频分轨处理")
+    app.setOrganizationName("AudioProcessing")
+    install_exception_hook(logger)
+
+    window = MainWindow(settings)
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

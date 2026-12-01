@@ -30,11 +30,10 @@ dependencies = [
     "PyYAML==6.0.3",
     "tqdm==4.70.1",
     "matplotlib==3.11.2",            # 仅 M0 频谱对照脚本使用
+    # ---- UI（M1 已装并验证：Qt 6.12）----
+    "PySide6==6.12.0",
+    "pyqtgraph==0.14.0",
 ]
-
-# ---- M1 需求（尚未安装验证，UI 阶段再启用）----
-# "PySide6>=6.7,<6.9"
-# "pyqtgraph>=0.13"
 
 [project.optional-dependencies]
 dev = [
