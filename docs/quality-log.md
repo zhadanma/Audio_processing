@@ -227,3 +227,48 @@
 1. 需求 NFR-1 与 FR-204 按上述结论修订；
 2. 级联的 `bs_roformer_ep317` **许可未标注**，发布前必须澄清（NFR-7），否则该模式不能随包分发；
 3. `--cascade` 需接入应用层适配器（M1 之后），当前仅为验证脚本。
+
+---
+
+### 2026-12-01 · 6 轨 BS-RoFormer 验证（重大发现，推荐采纳）
+
+**动机**：用户要求先解决"吉他/钢琴分离差"，并选择"优先找专用权重"。检索中发现 HF 上存在**6 轨 BS-RoFormer 镜像**，一次前向直接输出 bass/drums/other/vocals/guitar/piano，与项目需要的 6 轨完全对应。
+
+**权重**：`FractalSurfer/BS-RoFormer-SW-6stem` → `BS-Rofo-SW-Fixed.ckpt`（667 MB）
+
+- 原始来源 `enerjazzer/BS-ROFO-SW-Fixed`，**原作者 jarredou 的 HF 账号已注销**（R-3 又一次发生），此仓库是为了固定版本而做的字节级镜像
+- SHA256 `24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e`，与仓库 `SHA256SUMS` 一致
+- 配置 `BS-Rofo-SW-Fixed.yaml`，`instruments: [bass, drums, other, vocals, guitar, piano]`，MSST `--model_type bs_roformer` 可直接加载
+- 许可 **unknown**
+
+**全曲实测（340.5 s，RTX 4060 Laptop 8 GB）**
+
+| 项 | htdemucs_6s | 级联（2 轨 RoFormer + htdemucs） | **6 轨 RoFormer** |
+|---|---|---|---|
+| 一级耗时 | 52.3 s | 196.1 + 46.9 s | **72.0 s** |
+| 显存峰值 | 6726 MB | 3692 / 3187 MB | **4886 MB** |
+| 六轨求和 vs 原曲残差 | -15.9 dB | -16.6 dB | **-30.2 dB** |
+| 求和峰值 | 0.0 dBFS | 0.4 dBFS | 0.2 dBFS |
+| vocals RMS | -16.6 dBFS | -16.0 dBFS | -16.1 dBFS |
+| drums RMS | -21.4 dBFS | — | -20.6 dBFS |
+| bass RMS | -21.5 dBFS | — | -20.9 dBFS |
+| guitar RMS | -26.5 dBFS | -27.7 dBFS | -26.4 dBFS |
+| piano RMS | -29.4 dBFS | -26.8 dBFS | **-18.6 dBFS** |
+| other RMS | -21.3 dBFS | — | -22.5 dBFS |
+| 吉他↔钢琴相关 | 0.225 | 0.412 | 0.508 |
+
+**结论**
+
+1. **重建残差好 14 dB**（-30.2 vs -15.9）：六轨几乎完整还原原曲，说明 htdemucs 此前把大量内容"丢"掉了。钢琴 RMS 提升 10.8 dB 不是模型硬塞内容，而是此前的内容缺失被补回来了。
+2. **速度反而更快**：72 s，比级联的 243 s 快 3.4 倍，仅比 htdemucs 慢 38%，且显存更低（4.9 GB vs 6.7 GB）。
+3. 吉他电平基本不变（-26.4 vs -26.5 dBFS），**吉他是否变好必须试听判定**；唯一"变差"的指标仍是吉他↔钢琴相关（0.508），但该指标已被证明会误判"两轨都承载真实内容"。
+4. 若试听通过，建议以 `--roformer6` 为默认一级分离，htdemucs_6s 退为兼容/回退方案；此时级联模式（2 轨）价值下降，可降级为实验分支。
+
+**A/B 试听**：`.scratch/m0/exp/ab3/`（`base_*` = htdemucs，`sw6_*` = 6 轨 RoFormer，吉他/钢琴/其他，30–45 s）。
+**全曲成品**：`.scratch/m0/sw6_pipeline/stage1_roformer6/stems/`。
+
+**待办**
+
+1. 试听确认后，把 `--roformer6` 设为默认并重测性能基线（NFR-1 需重新校准）；
+2. 许可 unknown，发布前必须澄清（NFR-7）；
+3. 模型来源脆弱（原作者账号已注销，当前依赖第三方镜像），需本地归档并锁定校验和，同时准备备用源。

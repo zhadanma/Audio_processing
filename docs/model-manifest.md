@@ -10,7 +10,8 @@
 | 用途 | model_id | 架构 | 输出 | 本地路径 | 体积 | SHA256 |
 |---|---|---|---|---|---|---|
 | 一级（直接模式） | `htdemucs_6s` | Hybrid Transformer Demucs | vocals / drums / bass / guitar / piano / other | `.scratch/tools/demucs_6s.th` | 52.4 MB | `34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd` |
-| 级联第一级（高质量模式） | `bs_roformer_ep317` | BS-RoFormer（2 轨） | Vocals / Instrumental | `.scratch/tools/roformer/bs_roformer_ep317/` | 609.7 MB | `5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa` |
+| 一级（推荐） | `bs_roformer_sw6` | BS-RoFormer（6 轨） | bass / drums / other / vocals / guitar / piano | `.scratch/tools/roformer/sw6/` | 667 MB | `24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e` |
+| 级联第一级 | `bs_roformer_ep317` | BS-RoFormer（2 轨） | Vocals / Instrumental | `.scratch/tools/roformer/bs_roformer_ep317/` | 609.7 MB | `5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa` |
 | 二级（鼓组细分） | `drumsep_htdemucs` | HDemucs | kick / snare / cymbals / toms | `.scratch/tools/drumsep/model_drumsep_htdemucs.th` | 159.6 MB | `aefaa8543c9b9c75e22f5f32b53ab86dfe416457849af1383ff1aef83401423f` |
 
 ## 来源与许可
@@ -18,7 +19,8 @@
 | model_id | 来源 | 许可 | 状态 |
 |---|---|---|---|
 | `htdemucs_6s` | demucs 官方发布（dl.fbaipublicfiles.com），MSST `configs/config_htdemucs_6stems.yaml` | MIT（demucs 代码与权重） | 可分发，需在"关于"页署名 |
-| `bs_roformer_ep317` | HuggingFace `Acapellas/UVR-models-Instrumental` → `model_bs_roformer_ep_317_sdr_12.9755` | **未标注**（仓库无 license 字段） | ⚠️ **发布前必须澄清**，否则不可随包分发 |
+| `bs_roformer_sw6` | HF `FractalSurfer/BS-RoFormer-SW-6stem`，原始 `enerjazzer/BS-ROFO-SW-Fixed`（原作者 jarredou 账号已注销） | **unknown** | ⚠️ 发布前必须澄清；且来源依赖第三方镜像，需本地归档 |
+| `bs_roformer_ep317` | HF `Acapellas/UVR-models-Instrumental` → `model_bs_roformer_ep_317_sdr_12.9755` | **未标注**（仓库无 license 字段） | ⚠️ **发布前必须澄清**，否则不可随包分发 |
 | `drumsep_htdemucs` | ZFTurbo v1.0.5 Release，MSST `configs/config_drumsep.yaml` | 以权重页为准 | ⚠️ 待复核 |
 
 ## 重新获取
