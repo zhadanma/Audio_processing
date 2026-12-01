@@ -381,3 +381,23 @@ DrumSep 的 `config_drumsep.yaml` 默认 `inference.batch_size: 8`、`training.s
 - `tests/test_mix_params.py` 增加 parent_stem 语义与"组规则只作用于被替换的 stem"
 - `tests/test_controller.py` 增加细分后子节点入库、重开项目仍存在
 - 全量 93 个单测通过
+
+## 2026-12-01 M2 单轨/选中轨导出（FR-503）
+
+**实现**
+
+- `mixdown.export_stem()`：单条叶子轨导出。`apply_gain=True` 时按当前逐轨增益渲染（含祖组增益与 `peak_scale` 还原），`False` 时原样导出文件内容（不做任何增益，也没有 peak_scale 补偿）。
+- `mixdown.export_stems()`：逐条导出选中轨，文件名 `<项目名>_<轨名>_<时间戳>.<ext>`，进度按轨数均分，任一条取消则整体中止且不留半成品。
+- 导出对话框新增「混音 / 选中轨」模式：选中轨模式列出全部叶子轨（默认全选、可从面板当前选中项预选），目录选择 + “应用当前增益”开关；混音模式仍是文件选择。
+- `ExportJob` 支持两种模式，信号统一回传 `ExportResult` 或 `list[ExportResult]`。
+
+**顺带修的默认值**
+
+导出对话框此前默认停在 WAV 16-bit（字典第一项），而默认文件名按 24-bit 生成。现在按 `wav24` 初始化下拉框。
+
+**测试**
+
+- `export_stem` 三组（应用增益 / 原始内容 / peak_scale 还原）
+- `export_stems` 命名、进度单调、空选择报错、取消后目录为空
+- 导出对话框：模式切换、路径语义（文件 ↔ 目录）、预选、无 ffmpeg 时隐藏 MP3
+- **Qt 夹具统一到 `tests/conftest.py`**：此前某个测试先建 `QCoreApplication`，另一个再建 `QApplication` 会让进程直接崩（0xC0000409）。现在整个会话共用一个 offscreen `QApplication`。全量 **104 个单测**通过。

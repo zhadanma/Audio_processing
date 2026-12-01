@@ -335,7 +335,13 @@ class AppController(QObject):
     def can_export(self) -> bool:
         return bool(self._resolved and self._resolved.tracks) and not self._is_busy()
 
-    def start_export(self, out_path: Path, fmt: str, normalize_peak: bool) -> bool:
+    def start_export(self, out_path: Path, fmt: str, normalize_peak: bool,
+                     stem_keys: list[str] | None = None,
+                     apply_gain: bool = True) -> bool:
+        """导出混音（stem_keys 为空）或逐条导出选中轨（FR-503）。
+
+        `stem_keys` 非空时 `out_path` 视为输出目录，文件名自动生成。
+        """
         if self._resolved is None or not self._resolved.tracks:
             self.errorOccurred.emit("还没有可导出的音轨，请先分离。")
             return False
@@ -344,8 +350,10 @@ class AppController(QObject):
             return False
         self.pause()
         ffmpeg = self.settings.ffmpeg_path
-        self.export_job = ExportJob(self._resolved, out_path, fmt, normalize_peak,
-                                    ffmpeg=ffmpeg, parent=self)
+        self.export_job = ExportJob(
+            self._resolved, out_path, fmt, normalize_peak, ffmpeg=ffmpeg,
+            stem_keys=stem_keys, apply_gain=apply_gain,
+            base_name=self.project.name if self.project else "mix", parent=self)
         queued = Qt.ConnectionType.QueuedConnection
         self.export_job.signals.progress.connect(self.exportProgress, queued)
         self.export_job.signals.finished.connect(self._on_export_done, queued)
@@ -353,7 +361,8 @@ class AppController(QObject):
         self.export_job.signals.cancelled.connect(self._on_export_cancelled, queued)
         self.busyChanged.emit(True)
         self.exportStarted.emit()
-        self.statusChanged.emit("正在导出混音…")
+        self.statusChanged.emit(
+            f"正在导出 {len(stem_keys)} 条轨…" if stem_keys else "正在导出混音…")
         self.export_job.start()
         return True
 
@@ -362,10 +371,13 @@ class AppController(QObject):
             self.export_job.cancel()
             self.statusChanged.emit("正在取消导出…")
 
-    def _on_export_done(self, result: ExportResult) -> None:
+    def _on_export_done(self, result) -> None:
         self.busyChanged.emit(False)
         self.exportFinished.emit(result)
-        self.statusChanged.emit(f"导出完成：{result.path.name}")
+        if isinstance(result, list):
+            self.statusChanged.emit(f"导出完成：{len(result)} 条轨")
+        else:
+            self.statusChanged.emit(f"导出完成：{result.path.name}")
 
     def _on_export_failed(self, message: str) -> None:
         self.busyChanged.emit(False)

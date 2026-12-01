@@ -380,12 +380,19 @@ class MainWindow(QMainWindow):
         ffmpeg = find_binary("ffmpeg", self.settings.ffmpeg_path)
         store = self.controller.project_store
         default = default_export_path(store.dir, self.controller.project.name, "wav24")
+        resolved = self.controller.resolved_mix()
+        tracks = [(t.key, label_for(t.key)) for t in resolved.tracks] if resolved else []
+        current = self.track_panel.current_key
+        preselected = [current] if current and any(k == current for k, _ in tracks) else []
         dialog = ExportDialog(default, has_ffmpeg=bool(ffmpeg),
                               normalize_default=self.settings.peak_normalize,
-                              parent=self)
+                              tracks=tracks, preselected=preselected, parent=self)
         if dialog.exec():
+            stem_keys = dialog.stem_keys if dialog.mode == "stems" else None
             self.controller.start_export(dialog.out_path, dialog.fmt,
-                                         dialog.normalize_peak)
+                                         dialog.normalize_peak,
+                                         stem_keys=stem_keys,
+                                         apply_gain=dialog.apply_gain)
 
     def _on_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
@@ -531,6 +538,12 @@ class MainWindow(QMainWindow):
 
     def _on_export_finished(self, result) -> None:
         self.progress.setValue(100)
+        if isinstance(result, list):
+            names = "\n".join(r.path.name for r in result[:8])
+            more = f"\n… 共 {len(result)} 个文件" if len(result) > 8 else ""
+            QMessageBox.information(self, "导出完成",
+                                    f"已导出 {len(result)} 条轨：\n{names}{more}")
+            return
         peak = f"{result.peak_dbfs:.1f} dBFS"
         detail = ""
         if result.applied_scale < 1.0:

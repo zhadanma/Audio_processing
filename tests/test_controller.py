@@ -4,7 +4,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import soundfile as sf
-from PySide6.QtCore import QCoreApplication
 
 from app.controller import AppController
 from app.core.mix_params import leaf_key
@@ -15,11 +14,6 @@ from app.settings import Settings, SettingsStore
 NODE = "bs_roformer_sw6"
 SR = 8000
 
-
-@pytest.fixture(scope="module")
-def qapp():
-    app = QCoreApplication.instance() or QCoreApplication([])
-    yield app
 
 
 def make_project(root, name: str = "Song") -> ProjectStore:

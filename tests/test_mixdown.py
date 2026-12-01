@@ -10,8 +10,11 @@ import soundfile as sf
 from app.core.mix_params import leaf_key, resolve_mix
 from app.core.mixdown import (
     ExportCancelled,
+    ExportFailed,
     default_export_path,
     export_mix,
+    export_stem,
+    export_stems,
 )
 from app.project.schema import Project, SourceInfo, StemNode, TrackMix
 
@@ -122,3 +125,83 @@ def test_mp3_without_ffmpeg_is_rejected(tmp_path):
     from app.core.mixdown import ExportFailed
     with pytest.raises(ExportFailed):
         export_mix(resolve_mix(project, pdir), tmp_path / "mix.mp3", "mp3", ffmpeg=None)
+
+def test_export_single_stem_applies_gain(tmp_path):
+    project, pdir = make_project(tmp_path, {"vocals": 0.4})
+    project.mix.tracks[leaf_key(NODE, "vocals")] = TrackMix(gain_db=-6.0)
+    out = tmp_path / "vocals.wav"
+    result = export_stem(resolve_mix(project, pdir), leaf_key(NODE, "vocals"), out,
+                         "wav24", apply_gain=True, normalize_peak=False)
+
+    data, _ = sf.read(str(out), dtype="float32")
+    assert np.allclose(data, 0.4 * 10 ** (-6 / 20), atol=1e-3)
+    assert result.peak_dbfs == pytest.approx(20 * np.log10(0.4 * 10 ** (-6 / 20)), abs=0.1)
+
+
+def test_export_single_stem_raw_when_gain_disabled(tmp_path):
+    project, pdir = make_project(tmp_path, {"vocals": 0.4})
+    project.mix.tracks[leaf_key(NODE, "vocals")] = TrackMix(gain_db=-12.0)
+    out = tmp_path / "raw.wav"
+    export_stem(resolve_mix(project, pdir), leaf_key(NODE, "vocals"), out,
+                "wav24", apply_gain=False, normalize_peak=False)
+    data, _ = sf.read(str(out), dtype="float32")
+    assert np.allclose(data, 0.4, atol=1e-4)
+
+
+def test_single_stem_restores_peak_scale(tmp_path):
+    """落盘时乘过 0.5，单轨导出（应用增益）应乘回 2.0。"""
+    (tmp_path / "stems").mkdir(parents=True, exist_ok=True)
+    sf.write(str(tmp_path / "stems" / "vocals.wav"),
+             np.full((FRAMES, 2), 0.3, np.float32), SR, subtype="FLOAT")
+    project = Project(
+        name="Song",
+        source=SourceInfo(path="original/song.mp3", sha256="0" * 64,
+                          duration_s=FRAMES / SR, sample_rate=SR, channels=2),
+        stems={NODE: StemNode(model_id=NODE, files={"vocals": "stems/vocals.wav"},
+                              peak_scale=0.5)},
+    )
+    out = tmp_path / "compensated.wav"
+    export_stem(resolve_mix(project, tmp_path), leaf_key(NODE, "vocals"), out,
+                "wav24", apply_gain=True, normalize_peak=False)
+    data, _ = sf.read(str(out), dtype="float32")
+    assert np.allclose(data, 0.6, atol=1e-3)
+
+
+def test_export_stems_writes_one_file_each(tmp_path):
+    project, pdir = make_project(tmp_path, {"vocals": 0.2, "bass": 0.3, "drums": 0.1})
+    keys = [leaf_key(NODE, k) for k in ("vocals", "bass")]
+    out_dir = tmp_path / "exports"
+    values: list[float] = []
+    results = export_stems(resolve_mix(project, pdir), keys, out_dir, "MySong",
+                           "flac", progress=lambda f, _m: values.append(f),
+                           stamp="20261201-120000")
+
+    assert len(results) == 2
+    assert {r.path.name for r in results} == {
+        "MySong_vocals_20261201-120000.flac", "MySong_bass_20261201-120000.flac"}
+    assert all(r.path.exists() for r in results)
+    assert values[-1] == pytest.approx(1.0)
+    assert all(b >= a - 1e-9 for a, b in zip(values, values[1:]))
+
+
+def test_export_stems_requires_selection(tmp_path):
+    project, pdir = make_project(tmp_path, {"vocals": 0.2})
+    with pytest.raises(ExportFailed):
+        export_stems(resolve_mix(project, pdir), [], tmp_path, "x")
+
+
+def test_export_stems_cancel_leaves_no_partial(tmp_path):
+    project, pdir = make_project(tmp_path, {"vocals": 0.2, "bass": 0.2})
+    keys = [leaf_key(NODE, k) for k in ("vocals", "bass")]
+    out_dir = tmp_path / "exports"
+    calls = {"n": 0}
+
+    def cancelled() -> bool:
+        calls["n"] += 1
+        return calls["n"] > 2
+
+    with pytest.raises(ExportCancelled):
+        export_stems(resolve_mix(project, pdir), keys, out_dir, "S",
+                     cancelled=cancelled)
+    leftovers = list(out_dir.glob("*")) if out_dir.exists() else []
+    assert leftovers == []

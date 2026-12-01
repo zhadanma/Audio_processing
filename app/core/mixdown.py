@@ -15,6 +15,7 @@ import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -78,6 +79,75 @@ def export_mix(mix: ResolvedMix, out_path: Path, fmt: str = "wav24",
                cancelled: Callable[[], bool] | None = None,
                ffmpeg: Path | str | None = None) -> ExportResult:
     """把当前混音状态渲染成一个文件。"""
+    mixer = build_mixer(mix)
+    return _render_to_file(mixer, out_path, fmt, normalize_peak, progress,
+                           cancelled, ffmpeg)
+
+
+def export_stem(mix: ResolvedMix, key: str, out_path: Path, fmt: str = "wav24",
+                apply_gain: bool = True, normalize_peak: bool = True,
+                progress: Callable[[float, str], None] | None = None,
+                cancelled: Callable[[], bool] | None = None,
+                ffmpeg: Path | str | None = None) -> ExportResult:
+    """导出单条叶子轨（FR-503）。
+
+    `apply_gain=True`：按当前逐轨增益（含祖组增益与 peak_scale 还原）渲染；
+    `False`：导出文件里的原始内容（不做任何增益）。
+    """
+    track = mix.track(key)
+    if track is None:
+        raise ExportFailed(f"找不到音轨：{key}")
+    if not track.path.exists():
+        raise ExportFailed(f"音轨文件缺失：{track.path.name}")
+
+    gain_db = 20.0 * float(np.log10(track.linear_gain)) if apply_gain else 0.0
+    sr = mix.sample_rate or 44100
+    total = int(round(mix.duration_s * sr))
+    source = FileStem(track.path)
+    mixer = Mixer([MixTrack(source=source, key=key, label=track.label,
+                            gain_db=gain_db, audible=True)],
+                  total or source.frames, sr, master_db=0.0)
+    return _render_to_file(mixer, out_path, fmt, normalize_peak, progress,
+                           cancelled, ffmpeg)
+
+
+def export_stems(mix: ResolvedMix, keys: list[str], out_dir: Path,
+                 base_name: str, fmt: str = "wav24", apply_gain: bool = True,
+                 normalize_peak: bool = True,
+                 progress: Callable[[float, str], None] | None = None,
+                 cancelled: Callable[[], bool] | None = None,
+                 ffmpeg: Path | str | None = None,
+                 stamp: str | None = None) -> list[ExportResult]:
+    """逐条导出选中的叶子轨，文件名带项目名/轨名/时间戳（FR-505）。"""
+    if not keys:
+        raise ExportFailed("没有选中任何轨道。")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ext = FORMATS.get(fmt, (".wav",))[0]
+    stamp = stamp or datetime.now().strftime("%Y%m%d-%H%M%S")
+    results: list[ExportResult] = []
+    count = len(keys)
+    for index, key in enumerate(keys):
+        track = mix.track(key)
+        label = _safe_name(track.label if track else key.split(":")[-1])
+        out_path = out_dir / f"{_safe_name(base_name)}_{label}_{stamp}{ext}"
+
+        def sub_progress(fraction: float, message: str, i: int = index) -> None:
+            if progress is not None:
+                progress((i + fraction) / count, f"{label}：{message}")
+
+        results.append(export_stem(
+            mix, key, out_path, fmt, apply_gain=apply_gain,
+            normalize_peak=normalize_peak,
+            progress=sub_progress, cancelled=cancelled, ffmpeg=ffmpeg))
+    return results
+
+
+def _render_to_file(mixer: Mixer, out_path: Path, fmt: str,
+                    normalize_peak: bool,
+                    progress: Callable[[float, str], None] | None,
+                    cancelled: Callable[[], bool] | None,
+                    ffmpeg: Path | str | None) -> ExportResult:
     if fmt not in FORMATS:
         raise ExportFailed(f"不支持的导出格式：{fmt}")
     ext, subtype, label = FORMATS[fmt]
@@ -91,10 +161,10 @@ def export_mix(mix: ResolvedMix, out_path: Path, fmt: str = "wav24",
     tmp_out = stem.with_name(stem.name + ".out.tmp" + ext)
     final_path = out_path if out_path.suffix.lower() == ext else out_path.with_suffix(ext)
 
-    mixer = build_mixer(mix)
     total = mixer.total_frames
     sr = mixer.sample_rate
     peak = 0.0
+    scale = 1.0
     try:
         # 1) 渲染到临时 float WAV
         with sf.SoundFile(str(tmp_src), mode="w", samplerate=sr, channels=2,
@@ -109,7 +179,6 @@ def export_mix(mix: ResolvedMix, out_path: Path, fmt: str = "wav24",
                 done += len(block)
                 _report(progress, 0.9 * done / max(1, total), f"渲染 {label}")
 
-        scale = 1.0
         if normalize_peak and peak > TARGET_PEAK:
             scale = TARGET_PEAK / peak
 
@@ -187,6 +256,15 @@ def _report(progress, fraction: float, message: str) -> None:
 def _check_cancel(cancelled) -> None:
     if cancelled is not None and cancelled():
         raise ExportCancelled()
+
+
+_ILLEGAL_CHARS = set('<>:"/|?*') | {chr(0x5C)}      # 0x5C = 反斜杠
+
+
+def _safe_name(name: str) -> str:
+    """去掉 Windows 文件名非法字符，空串兜底。"""
+    cleaned = "".join(c for c in str(name) if c not in _ILLEGAL_CHARS).strip()
+    return cleaned or "track"
 
 
 def default_export_path(project_dir: Path, project_name: str, fmt: str,
