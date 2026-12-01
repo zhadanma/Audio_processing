@@ -78,21 +78,24 @@ class _RenderAhead(threading.Thread):
                 block = self.mixer.render(self.block)
                 finished = self.mixer.at_end and not self.engine.loop_enabled
                 self.done = finished
-            if self._put(block, timeout=1.0 if finished else 0.2) is False:
+            if self._put(block) is False:      # 只在收到停止信号时退出
                 break
             if finished:
                 break
 
-    def _put(self, block: np.ndarray, timeout: float) -> bool:
-        import time
-        deadline = time.monotonic() + timeout
+    def _put(self, block: np.ndarray, timeout: float = 0.0) -> bool:
+        """阻塞放入，直到有空间或收到停止信号。
+
+        注意：队列满在稳态下是**正常**的（渲染线程本来就跑在播放前面），
+        不能把"队列满"当成失败——之前的实现用 200 ms 超时判断，UI 重绘抢占
+        GIL 时渲染线程会误以为失败而退出，表现就是整首歌反复断音。
+        """
         while not self._stop_event.is_set():
             try:
                 self.queue.put(block, timeout=0.05)
                 return True
             except queue.Full:
-                if time.monotonic() >= deadline:
-                    return False
+                continue
         return False
 
     def _drain(self) -> None:
@@ -119,6 +122,7 @@ class AudioEngine(QObject):
         self.mixer: Mixer | None = None
         self.sample_rate = DEFAULT_SAMPLE_RATE
         self.underruns = 0
+        self.restarts = 0
         self.loop_enabled = False
         self.loop_start_s = 0.0
         self.loop_end_s = 0.0
@@ -377,6 +381,7 @@ class AudioEngine(QObject):
     def _tick(self) -> None:
         if self.mixer is None:
             return
+        self._ensure_renderer_alive()
         self.positionChanged.emit(self.position_s)
         if self._end_reached or (self._renderer is not None
                                  and self._renderer.done
@@ -387,6 +392,18 @@ class AudioEngine(QObject):
             self._close_stream()
             self.stateChanged.emit(False)
             self.finished.emit()
+
+    def _ensure_renderer_alive(self) -> None:
+        """预渲染线程意外退出时自愈：从当前播放位置重新起一条，避免整首变哑。"""
+        renderer = self._renderer
+        if not self._playing or renderer is None or renderer.done:
+            return
+        if renderer.is_alive():
+            return
+        log.error("预渲染线程意外退出，正在从 %.2fs 处重启", self.position_s)
+        self.restarts += 1
+        self._stop_renderer()
+        self._start_renderer(self._position_frames)
 
     def shutdown(self) -> None:
         """退出时释放设备、预渲染线程与文件句柄。"""

@@ -145,3 +145,27 @@ def test_transport_bar_enables_loop_only_with_valid_points(qapp):
     bar.set_loop_points(3.0, 1.0)       # B 在 A 之前
     assert not bar.loop_btn.isEnabled()
     assert bar.loop_enabled is False    # 同时被强制取消
+
+def test_renderer_survives_full_queue():
+    """回归：队列满在稳态是正常的，渲染线程不能因为"塞不进去"就退出。
+
+    旧实现用 200 ms 超时判断失败，UI 重绘抢 GIL 时渲染线程会永久退出，
+    听感是整首歌反复断音（position 卡住、underruns 单调增长）。
+    """
+    engine = make_engine(total_s=5.0)
+    engine._start_renderer(0)
+    wait_for_buffer(engine)
+    time.sleep(0.5)                      # 故意不消费，队列必然塞满
+    renderer = engine._renderer
+    assert renderer is not None
+    assert renderer.is_alive() is True
+    assert renderer.queue.full() is True
+
+    # 消费几块后仍能继续供数据
+    for _ in range(5):
+        out = pull(engine)
+        assert np.abs(out).max() == pytest.approx(0.1, abs=1e-3)
+        wait_for_buffer(engine, timeout=1.0)
+    assert renderer.is_alive() is True
+    assert engine.underruns == 0
+    engine._stop_renderer()
