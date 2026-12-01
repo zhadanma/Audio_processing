@@ -181,3 +181,9 @@ def test_group_rules_apply_only_to_expanded_stem(tmp_path):
     project.mix.tracks[drums_group] = TrackMix(soloed=True)
     mix = resolve_mix(project, tmp_path)
     assert {t.spec.stem_key for t in mix.audible_tracks} == {"kick", "snare"}
+
+def test_linear_gain_db_matches_linear_gain(tmp_path):
+    import math
+    mix = resolve_mix(make_project({NODE: flat_node(peak_scale=0.5)}), tmp_path)
+    for track in mix.tracks:
+        assert track.linear_gain_db == pytest.approx(20 * math.log10(track.linear_gain))

@@ -170,7 +170,7 @@ python -c "import torch,demucs,sounddevice,PySide6,pyqtgraph; print(torch.__vers
 | 2 | 错误处理覆盖（FR-801） | ✅ ffmpeg/显存/磁盘/文件/解码/子进程失败 |
 | 3 | 日志系统与关于页（FR-704） | ✅ 关于页含组件许可、模型许可、质量声明、隐私、日志入口 |
 | 4 | 正式打包（PyInstaller onedir / Inno Setup） | ⬜ 未开始（运行时 pip 待修复） |
-| 5 | QA 清单执行 + 性能复测 | ⬜ |
+| 5 | QA 清单执行 + 性能复测 | ✅ 13 项全 PASS，性能与 M0 一致（[报告](06-qa-report.md)） |
 | 6 | 文档收尾、许可复核 | 🟡 文档持续更新；s_roformer_sw6 许可仍未澄清 |
 
 ### 里程碑总览

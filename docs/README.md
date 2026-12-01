@@ -10,6 +10,7 @@
 | [02 架构设计](02-architecture.md) | 技术选型决策、模块划分、接口设计、线程模型、数据格式、风险 | v0.1 待评审 |
 | [03 开发计划](03-development-plan.md) | 环境搭建、M0~M3 里程碑、QA 清单、依赖基线 | v0.1 待评审 |
 | [04 M0 结论报告](04-m0-report.md) | 环境、模型选型、性能基线、质量结论、遗留问题 | **M0 已关闭** |
+| [06 QA 报告](06-qa-report.md) | QA 清单执行结果、性能复测、发现的问题 | 2026-12-01 全 PASS |
 | [quality-log](quality-log.md) | 模型版本、耗时、显存、听感与技术结论的追加记录 | 持续更新 |
 | [model-manifest](model-manifest.md) | 模型来源、体积、SHA256、许可状态与重新获取方式 | 持续更新 |
 | [05 内置运行时](05-runtime.md) | 项目内 Python 运行时、依赖、ffmpeg、模型与推理引擎的布局与重建 | 持续更新 |
@@ -65,7 +66,8 @@
 - ✅ 关于页（FR-704）：组件与模型许可、质量声明、隐私、日志入口
 - ✅ 错误提示（FR-801）：ffmpeg 缺失 / 显存不足 / 磁盘不足 / 文件问题 / 解码失败 都有原因与建议
 - ✅ 首次运行自检：模型、ffmpeg、音频输出、计算设备、数据目录
-- ⬜ 打包（PyInstaller onedir）、QA 清单、许可复核
+- ✅ QA 清单 + 性能复测（[报告](06-qa-report.md)）：13 项全 PASS，3/6/10 分钟分离 45/81/128 s
+- ⬜ 打包（PyInstaller onedir）、许可复核（`bs_roformer_sw6` unknown）
 
 ## 下一步
 1. 打包 spike：PyInstaller `--onedir` 打一次包，确认 torch/模型路径可用（风险 R-2）

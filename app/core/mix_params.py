@@ -77,6 +77,11 @@ class ResolvedTrack:
         """含 peak_scale 还原的总线性增益。"""
         return db_to_linear(self.gain_db) / max(self.spec.peak_scale, 1e-6)
 
+    @property
+    def linear_gain_db(self) -> float:
+        """`linear_gain` 的 dB 形式，供 Mixer（只认 dB）直接使用。"""
+        return linear_to_db(self.linear_gain)
+
 
 @dataclass(frozen=True)
 class ResolvedMix:

@@ -651,16 +651,12 @@ class AppController(QObject):
         self.save_project()
         if self.job is not None and self.job.isRunning():
             self.job.cancel()
+            self.job.wait(15_000)     # 等子进程终止，避免带着运行中的线程退出
         if self.export_job is not None and self.export_job.isRunning():
             self.export_job.cancel()
+            self.export_job.wait(5_000)
         self.engine.shutdown()
         self._save_settings()
-        # PortAudio 若在 Qt 之后销毁，进程退出时会崩（0xC0000409），这里主动释放
-        try:
-            import sounddevice as sd
-            sd._terminate()
-        except Exception:
-            pass
 
     # ---------- 内部 ----------
     def _is_busy(self) -> bool:

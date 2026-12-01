@@ -222,7 +222,7 @@ class MSSTAdapter:
             cfg = OmegaConf.load(str(self.config))
             current = int(cfg.get("inference", {}).get("batch_size", 0) or 0)
         except Exception:                  # 配置缺字段/无 omegaconf 时用原配置
-            log.warning("无法读取 %s 的 batch_size，使用原配置", self.config)
+            log.debug("无法读取 %s 的 batch_size，使用原配置", self.config)
             return self.config
         if current == self.batch_size:
             return self.config

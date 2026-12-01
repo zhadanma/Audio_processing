@@ -205,3 +205,20 @@ def test_export_stems_cancel_leaves_no_partial(tmp_path):
                      cancelled=cancelled)
     leftovers = list(out_dir.glob("*")) if out_dir.exists() else []
     assert leftovers == []
+
+def test_mix_export_restores_peak_scale(tmp_path):
+    """混音导出也要乘回 1/peak_scale，否则整首歌会矮 -0.4 dB。"""
+    (tmp_path / "stems").mkdir(parents=True, exist_ok=True)
+    sf.write(str(tmp_path / "stems" / "vocals.wav"),
+             np.full((FRAMES, 2), 0.3, np.float32), SR, subtype="FLOAT")
+    project = Project(
+        name="Song",
+        source=SourceInfo(path="original/song.mp3", sha256="0" * 64,
+                          duration_s=FRAMES / SR, sample_rate=SR, channels=2),
+        stems={NODE: StemNode(model_id=NODE, files={"vocals": "stems/vocals.wav"},
+                              peak_scale=0.5)},
+    )
+    out = tmp_path / "mix.wav"
+    export_mix(resolve_mix(project, tmp_path), out, "wav24", normalize_peak=False)
+    data, _ = sf.read(str(out), dtype="float32")
+    assert np.allclose(data, 0.6, atol=1e-3)

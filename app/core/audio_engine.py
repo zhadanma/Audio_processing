@@ -84,8 +84,9 @@ class AudioEngine(QObject):
             if source is None:
                 log.warning("音轨文件缺失，跳过：%s", rt.path)
                 continue
+            # linear_gain_db 含 peak_scale 还原，保证试听与导出同一电平
             tracks.append(MixTrack(source=source, key=rt.key, label=rt.label,
-                                   gain_db=rt.gain_db, audible=rt.audible))
+                                   gain_db=rt.linear_gain_db, audible=rt.audible))
         return tracks
 
     def _open_source(self, path: Path, out_sr: int) -> StemSource | None:

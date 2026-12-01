@@ -80,8 +80,10 @@ def main(argv: list[str]) -> int:
 
     app = QApplication(sys.argv[:1])
     store = SettingsStore(app_dir=app_dir)
-    controller = AppController(store, store.load(), project_root=ROOT)
-    window = MainWindow(store.load(), controller)
+    settings = store.load()
+    settings.selfcheck_done = True      # 冒烟脚本不走首次运行自检（模态框会卡住无人值守运行）
+    controller = AppController(store, settings, project_root=ROOT)
+    window = MainWindow(settings, controller)
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
     main_window_module.QMessageBox = SilentMessageBox
     window.show()

@@ -51,6 +51,7 @@ class RowSpec:
     soloed: bool = False
     depth: int = 0
     is_group: bool = False
+    ancestors: tuple[str, ...] = ()
 
 
 class TrackRow(QWidget):
@@ -58,6 +59,7 @@ class TrackRow(QWidget):
 
     changed = Signal(float, bool, bool)      # (gain_db, muted, soloed)
     selected = Signal(str)
+    toggleRequested = Signal(str)            # 组行：展开/收起子轨
 
     def __init__(self, spec: RowSpec, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -69,7 +71,8 @@ class TrackRow(QWidget):
         self.setObjectName("trackRow")
         self.set_selected(False)
 
-        self.name = QLabel(("▾ " if spec.is_group else "") + spec.label)
+        self._collapsed = False
+        self.name = QLabel(self._label_text(spec))
         self.name.setFixedWidth(88)
         if spec.is_group:
             font = self.name.font()
@@ -147,12 +150,24 @@ class TrackRow(QWidget):
         for w in (self.slider, self.mute_btn, self.solo_btn):
             w.blockSignals(False)
 
+    def _label_text(self, spec: RowSpec) -> str:
+        if not spec.is_group:
+            return spec.label
+        return ("▸ " if self._collapsed else "▾ ") + spec.label
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        self._collapsed = bool(collapsed)
+        prefix = "▸ " if self._collapsed else "▾ "
+        self.name.setText(prefix + self.name.text().lstrip("▸▾ ").strip())
+
     def set_selected(self, selected: bool) -> None:
         self.setStyleSheet(
             "#trackRow { background: rgba(88,166,255,40); }" if selected else "")
 
     def mousePressEvent(self, event) -> None:        # noqa: N802
         self.selected.emit(self.key)
+        if self.is_group:
+            self.toggleRequested.emit(self.key)
         super().mousePressEvent(event)
 
 
@@ -166,6 +181,8 @@ class TrackPanel(QWidget):
         super().__init__(parent)
         self.rows: dict[str, TrackRow] = {}
         self.current_key: str | None = None
+        self._specs: dict[str, RowSpec] = {}
+        self._collapsed: set[str] = set()
 
         self.header = QWidget()
         header_row = QHBoxLayout(self.header)
@@ -207,13 +224,17 @@ class TrackPanel(QWidget):
         self.list_widget.setVisible(bool(specs))
         keys = [s.key for s in specs]
         if keys == list(self.rows.keys()):
+            self._specs = {s.key: s for s in specs}
             for spec in specs:
                 self.rows[spec.key].set_state(spec.gain_db, spec.muted, spec.soloed)
+            self._apply_visibility()
             return
 
         self._clear()
+        self._specs = {s.key: s for s in specs}
         for spec in specs:
             self._add_row(spec)
+        self._apply_visibility()
 
     def _add_row(self, spec: RowSpec) -> None:
         row = TrackRow(spec, self)
@@ -221,10 +242,29 @@ class TrackPanel(QWidget):
             lambda gain, muted, soloed, k=spec.key:
             self.trackChanged.emit(k, gain, muted, soloed))
         row.selected.connect(self._on_row_selected)
+        row.toggleRequested.connect(self._on_toggle)
         self.rows[spec.key] = row
         self.list_layout.insertWidget(self.list_layout.count() - 1, row)
         if self.current_key is None:
             self._on_row_selected(spec.key)
+
+    def _on_toggle(self, key: str) -> None:
+        if key in self._collapsed:
+            self._collapsed.discard(key)
+        else:
+            self._collapsed.add(key)
+        self._apply_visibility()
+
+    def _apply_visibility(self) -> None:
+        """收起的组：隐藏它下面所有子行（只影响显示，不影响混音）。"""
+        for key, row in self.rows.items():
+            spec = self._specs.get(key)
+            if spec is None:
+                continue
+            hidden = any(ancestor in self._collapsed for ancestor in spec.ancestors)
+            row.setVisible(not hidden)
+            if spec.is_group:
+                row.set_collapsed(key in self._collapsed)
 
     def _on_row_selected(self, key: str) -> None:
         self.current_key = key
@@ -245,4 +285,5 @@ class TrackPanel(QWidget):
             self.list_layout.removeWidget(row)
             row.deleteLater()
         self.rows.clear()
+        self._specs.clear()
         self.current_key = None

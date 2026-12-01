@@ -65,7 +65,16 @@ def main() -> int:
     controller = AppController(store, settings)
     window = MainWindow(settings, controller)
     window.show()
-    return app.exec()
+    code = app.exec()
+    # 收尾顺序很重要：PortAudio 必须在 QApplication 之后、解释器退出之前释放，
+    # 否则进程会以 0xC0000409 崩溃
+    controller.shutdown()
+    try:
+        import sounddevice as sd
+        sd._terminate()
+    except Exception:
+        pass
+    return code
 
 
 if __name__ == "__main__":

@@ -637,14 +637,16 @@ class MainWindow(QMainWindow):
                     gain_db=state.gain_db if state else 0.0,
                     muted=state.muted if state else False,
                     soloed=state.soloed if state else False,
-                    depth=depth, is_group=True))
+                    depth=depth, is_group=True,
+                    ancestors=leaf.spec.ancestors[:depth]))
             state = mix.get(leaf.key)
             rows.append(RowSpec(
                 key=leaf.key, label=label_for(leaf.key),
                 gain_db=state.gain_db if state else 0.0,
                 muted=state.muted if state else False,
                 soloed=state.soloed if state else False,
-                depth=len(leaf.spec.ancestors), is_group=False))
+                depth=len(leaf.spec.ancestors), is_group=False,
+                ancestors=leaf.spec.ancestors))
         rows.sort(key=lambda r: (STEM_ORDER.get(r.key.split(":")[-1], 99.0), r.depth))
         return rows
 

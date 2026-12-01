@@ -58,13 +58,17 @@ class ExportResult:
 
 
 def build_mixer(mix: ResolvedMix) -> Mixer:
-    """按解析结果打开音轨（导出用：采样率与项目一致，无需重采样）。"""
+    """按解析结果打开音轨（导出用：采样率与项目一致，无需重采样）。
+
+    增益用 `linear_gain_db`：既含逐轨/组增益，又乘回落盘时的 `peak_scale`，
+    否则导出会比试听暗一截（0.954 的 peak_scale 就是 -0.4 dB）。
+    """
     tracks: list[MixTrack] = []
     for rt in mix.tracks:
         if not rt.path.exists():
             raise ExportFailed(f"音轨文件缺失：{rt.path.name}")
         tracks.append(MixTrack(source=FileStem(rt.path), key=rt.key, label=rt.label,
-                               gain_db=rt.gain_db, audible=rt.audible))
+                               gain_db=rt.linear_gain_db, audible=rt.audible))
     if not tracks:
         raise ExportFailed("项目里没有可导出的音轨，请先分离。")
     total = int(round(mix.duration_s * (mix.sample_rate or 44100)))
