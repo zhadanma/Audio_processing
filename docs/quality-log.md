@@ -296,3 +296,18 @@
 折算 4 分钟歌曲：一级约 50 s（满足 NFR-1 的 ≤90 s），加鼓组细分约 91 s。
 
 **遗留**：许可 unknown（M0-1）、Karaoke 未验证（M0-2）、DrumSep 只有 4 轨（M0-3）、Python 版本基线待定（M0-4）、ffmpeg 许可与路径（M0-5）、输出格式需统一转 FLAC（M0-6）。详见 [04-m0-report §6](04-m0-report.md)。
+
+## 2026-12-01 磁盘清理（记录，非实验）
+
+M0 期间在 C 盘堆积了 12.06 GB 中间产物，已全部删除：
+
+| 位置 | 释放 | 内容 |
+|---|---|---|
+| `.scratch/` | 10.72 GB | 历次分离输出（sw6/cascade/demucs 全套分轨 WAV）、`m0-venv` 废弃虚拟环境、诊断日志 |
+| `%TEMP%\pip-unpack-*` | 1.33 GB | 一次中止的 pip 安装残留的 torch wheel |
+| `%TEMP%\ffmpeg-lgpl.zip`、`py312-embed.zip` | 0.18 GB | 下载中间包（已解压至 `vendor/`、`runtime/`） |
+| `%LOCALAPPDATA%\pip\Cache` | 0.12 GB | HTTP 缓存 |
+
+项目占用从 16.73 GB 降到 6.26 GB（`runtime` 4.52 + `models` 1.45 + `vendor` 0.26 + 源码）。
+
+清理后，本文档中指向 `.scratch/m0/...` 的试听素材路径已失效；**结论与客观指标保留在 [docs/m0/](m0/)**（report/metrics/频谱图）。需要复现时按 [05-runtime](05-runtime.md) 重跑 `scripts/m0_check.py`，依赖版本已冻结在 `pyproject.toml` 与 `requirements.lock.txt`（原 `m0-venv` 已不存）。`.scratch/` 是纯临时目录，已加入 `.gitignore`。
