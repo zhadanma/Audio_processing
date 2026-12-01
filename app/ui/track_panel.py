@@ -141,8 +141,20 @@ class TrackPanel(QWidget):
         self.rows: dict[str, TrackRow] = {}
         self.current_key: str | None = None
 
-        self.header = QLabel("轨道")
-        self.header.setContentsMargins(6, 4, 6, 2)
+        self.header = QWidget()
+        header_row = QHBoxLayout(self.header)
+        header_row.setContentsMargins(6, 4, 6, 4)
+        header_row.setSpacing(4)
+        for text, width in (("轨道", 88), ("M", 26), ("S", 26)):
+            label = QLabel(text)
+            label.setFixedWidth(width)
+            label.setStyleSheet("color: #8b949e; font-size: 11px;")
+            header_row.addWidget(label)
+        gain_label = QLabel("音量")
+        gain_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        gain_label.setStyleSheet("color: #8b949e; font-size: 11px;")
+        header_row.addWidget(gain_label, 1)
+        header_row.addSpacing(44)
 
         self.list_widget = QWidget()
         self.list_layout = QVBoxLayout(self.list_widget)

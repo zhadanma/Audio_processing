@@ -82,6 +82,7 @@ class WaveformView(pg.PlotWidget):
         self.setMouseEnabled(x=True, y=False)
         self.hideButtons()
         self.getPlotItem().setMenuEnabled(False)
+        self.getPlotItem().hideAxis("left")          # 纵向是轨位，不是数值
         self.setLabel("bottom", None)
 
         self._duration = 0.0
@@ -91,6 +92,7 @@ class WaveformView(pg.PlotWidget):
         self._min_items: list[pg.PlotDataItem] = []
         self._fill_items: list[pg.FillBetweenItem] = []
         self._label_items: list[pg.TextItem] = []
+        self._sep_items: list[pg.InfiniteLine] = []
 
         self.playhead = pg.InfiniteLine(pos=0.0, angle=90, movable=True,
                                         pen=pg.mkPen("#e5484d", width=2))
@@ -135,11 +137,21 @@ class WaveformView(pg.PlotWidget):
             self._min_items.append(curve_min)
             self._fill_items.append(fill)
 
-            text = pg.TextItem(f"{label}", color="#c9d1d9", anchor=(0, 0))
+            text = pg.TextItem(f"{label}", color="#dfe6ee", anchor=(0, 0),
+                               fill=pg.mkBrush(QColor(20, 22, 26, 210)))
             text.setZValue(10)
             self.addItem(text)
             self._label_items.append(text)
             self._lanes.append((key, label))
+
+            # 轨间分隔线，避免波形连成一片
+            if index:
+                sep = pg.InfiniteLine(pos=offset + LANE_HEIGHT * 0.5 + LANE_GAP / 2,
+                                      angle=0, movable=False,
+                                      pen=pg.mkPen("#2a2f37", width=1))
+                sep.setZValue(0)
+                self.addItem(sep)
+                self._sep_items.append(sep)
 
         n = len(tracks)
         top = LANE_HEIGHT * 0.6
@@ -151,12 +163,13 @@ class WaveformView(pg.PlotWidget):
 
     def _clear_lanes(self) -> None:
         for item in (*self._max_items, *self._min_items, *self._fill_items,
-                     *self._label_items):
+                     *self._label_items, *self._sep_items):
             self.removeItem(item)
         self._max_items.clear()
         self._min_items.clear()
         self._fill_items.clear()
         self._label_items.clear()
+        self._sep_items.clear()
         self._lanes.clear()
 
     # ---------- 播放头 ----------
@@ -219,5 +232,6 @@ class WaveformView(pg.PlotWidget):
     def _reposition_labels(self) -> None:
         (x0, _x1), _ = self.viewRange()
         for index, text in enumerate(self._label_items):
-            text.setPos(x0 + 0.01 * max(self._duration, 1.0),
-                        -index * (LANE_HEIGHT + LANE_GAP) + LANE_HEIGHT * 0.32)
+            # 放在本轨波形上方，避开波峰
+            text.setPos(x0 + 0.004 * max(self._duration, 1.0),
+                        -index * (LANE_HEIGHT + LANE_GAP) + LANE_HEIGHT * 0.44)

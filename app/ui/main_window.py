@@ -229,6 +229,7 @@ class MainWindow(QMainWindow):
         self.progress.setValue(0)
         self.progress.setFixedWidth(220)
         self.progress.setFormat("%p%")
+        self.progress.hide()             # 空闲时不占视觉噪音
         tb.addWidget(self.progress)
 
     def _build_central(self) -> None:
@@ -455,8 +456,10 @@ class MainWindow(QMainWindow):
         self.act_open.setEnabled(not busy)
         if busy:
             self.progress.setValue(0)
+            self.progress.show()
         else:
             self.progress.setValue(100)
+            self.progress.hide()
 
     def _on_playback_state(self, playing: bool) -> None:
         self.transport.set_playing(playing)
