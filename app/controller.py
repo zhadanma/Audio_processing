@@ -20,7 +20,7 @@ from app.core.disk_usage import UsageItem, dir_size, project_usage
 from app.core.mix_params import ResolvedMix, resolve_mix, update_track_mix
 from app.core.mixdown import ExportResult
 from app.export.job import ExportJob
-from app.io.importer import import_audio
+from app.io.importer import import_audio, long_audio_hint
 from app.project.project_store import ProjectError, ProjectStore
 from app.project.schema import MixState, Project, SourceInfo, StemNode
 from app.separation.adapters.drumsep import DrumSepAdapter
@@ -49,6 +49,7 @@ class AppController(QObject):
     exportFinished = Signal(object)          # ExportResult
     exportFailed = Signal(str)
     exportCancelled = Signal()
+    longAudioWarning = Signal(str)
 
     def __init__(self, store: SettingsStore, settings: Settings,
                  project_root: Path | None = None) -> None:
@@ -120,6 +121,10 @@ class AppController(QObject):
             project.mix = MixState()
             project_store.save(project)
             self._set_project(project_store, project)
+
+            hint = long_audio_hint(result.duration_s)
+            if hint:
+                self.longAudioWarning.emit(hint)
 
             if result.warnings:
                 self.statusChanged.emit("导入完成（" + "；".join(result.warnings) + "）")
@@ -444,6 +449,19 @@ class AppController(QObject):
         if self.project is None or self.project_store is None:
             return []
         return project_usage(self.project, self.project_store.dir)
+
+    def clear_cache(self) -> bool:
+        """清空项目的 cache/（波形包络，下次打开会重新生成）。"""
+        if self.project_store is None:
+            return False
+        path = self.project_store.dir / "cache"
+        size, files = dir_size(path)
+        if not files:
+            return False
+        shutil.rmtree(path, ignore_errors=True)
+        path.mkdir(parents=True, exist_ok=True)
+        self.statusChanged.emit(f"已清空波形缓存，释放 {size / (1024 * 1024):.1f} MB")
+        return True
 
     def clear_exports(self) -> bool:
         """清空项目的 exports/ 目录。"""

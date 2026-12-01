@@ -116,7 +116,8 @@ class UsageDialog(QDialog):
 
     # ---------- 删除 ----------
     def _on_remove(self, item: UsageItem) -> None:
-        kind = "清空导出文件" if item.kind == "exports" else "删除这一级分离结果"
+        kind = {"exports": "清空导出文件",
+                "cache": "清空波形缓存"}.get(item.kind, "删除这一级分离结果")
         answer = QMessageBox.question(
             self, kind,
             f"{kind}？\n\n{item.label}\n占用 {fmt_size(item.size_bytes)}\n\n"
@@ -125,8 +126,8 @@ class UsageDialog(QDialog):
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
-        if item.kind == "exports":
-            ok = self._remove_fn("exports")
+        if item.kind in ("exports", "cache"):
+            ok = self._remove_fn(item.kind)
         else:
             ok = self._remove_fn(item.key)
         if ok:

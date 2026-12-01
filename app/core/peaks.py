@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,3 +90,54 @@ def compute_peaks_from_array(data: np.ndarray, sample_rate: int = 44100,
     return PeakEnvelope(blocks.min(axis=(1, 2)).astype(np.float32),
                         blocks.max(axis=(1, 2)).astype(np.float32),
                         bucket, total, int(sample_rate))
+
+
+# ---------- 缓存（FR-404：二次打开项目秒开） ----------
+CACHE_VERSION = 1
+
+
+def cache_path(stem_path: Path | str, cache_dir: Path | str,
+               buckets_per_second: int = DEFAULT_BUCKETS_PER_SECOND) -> Path:
+    """缓存文件名带文件大小与 mtime：素材被重写后自然失效，不需要额外校验。"""
+    stem = Path(stem_path)
+    st = stem.stat()
+    return Path(cache_dir) / (f"{stem.stem}-{st.st_size}-{st.st_mtime_ns}"
+                              f"-{buckets_per_second}.v{CACHE_VERSION}.npz")
+
+
+def compute_peaks_cached(path: Path | str, cache_dir: Path | str | None = None,
+                         buckets_per_second: int = DEFAULT_BUCKETS_PER_SECOND
+                         ) -> PeakEnvelope:
+    """带缓存的包络计算；缓存损坏/不可写时静默回退到实时计算。"""
+    if cache_dir is None:
+        return compute_peaks(path, buckets_per_second)
+    try:
+        target = cache_path(path, cache_dir, buckets_per_second)
+    except OSError:
+        return compute_peaks(path, buckets_per_second)
+
+    if target.exists():
+        try:
+            with np.load(str(target)) as data:
+                mins = np.asarray(data["mins"], dtype=np.float32)
+                maxs = np.asarray(data["maxs"], dtype=np.float32)
+                bucket = int(data["bucket_frames"])
+                total = int(data["total_frames"])
+                sample_rate = int(data["sample_rate"])
+            if len(mins) == len(maxs) and bucket > 0 and total >= 0:
+                return PeakEnvelope(mins, maxs, bucket, total, sample_rate)
+        except Exception:            # 坏缓存不该影响打开项目
+            pass
+
+    envelope = compute_peaks(path, buckets_per_second)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp.npz")
+        np.savez(str(tmp), mins=envelope.mins, maxs=envelope.maxs,
+                 bucket_frames=envelope.bucket_frames,
+                 total_frames=envelope.total_frames,
+                 sample_rate=envelope.sample_rate)
+        os.replace(tmp, target)
+    except OSError:
+        pass
+    return envelope

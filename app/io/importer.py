@@ -19,6 +19,35 @@ from app.io.ffmpeg import MediaInfo, decode_to_wav, probe
 TARGET_SR = 44100
 SUPPORTED_EXT = {".wav", ".flac", ".ogg", ".aiff", ".aif", ".mp3", ".m4a", ".aac", ".wma"}
 
+# 长音频保护（FR-105）：整段解码后是 float32 双声道常驻内存，
+# 1 小时 ≈ 1.3 GB，所以上限设 2 小时；超过 15 分钟先提醒。
+WARN_DURATION_S = 15 * 60
+MAX_DURATION_S = 2 * 60 * 60
+
+
+def duration_limit_error(duration_s: float) -> str | None:
+    """超过硬上限时返回可直接展示的错误文案（在解码前调用）。"""
+    if duration_s <= MAX_DURATION_S:
+        return None
+    minutes = duration_s / 60.0
+    memory_gb = duration_s * TARGET_SR * 2 * 4 / (1024 ** 3)
+    return (f"音频时长 {minutes:.0f} 分钟，超过 2 小时上限。\n\n"
+            f"整段音频需要一次性解码进内存（约 {memory_gb:.1f} GB），"
+            "再长会撑爆内存。\n请先裁剪成若干段再分别导入。")
+
+
+def long_audio_hint(duration_s: float) -> str | None:
+    """超过 15 分钟时返回提示文案（不阻止导入）。"""
+    if duration_s <= WARN_DURATION_S:
+        return None
+    minutes = duration_s / 60.0
+    # 参考 M0 实测：340 s 歌曲一级分离 72 s，约 0.21 倍时长
+    estimate_min = max(1.0, duration_s * 0.21 / 60.0)
+    return (f"这段音频约 {minutes:.0f} 分钟，属于长素材。\n\n"
+            f"在本机 GPU 上，6 轨分离预计需要 {estimate_min:.0f} 分钟左右；"
+            "播放与导出是流式的，不受时长影响。\n"
+            "建议先用 A/B 循环只处理片段，或裁剪后再导入。")
+
 
 @dataclass
 class ImportResult:
@@ -96,6 +125,9 @@ def import_audio(src: Path, project_dir: Path, manual_ffmpeg: str | None = None,
             f"不支持的格式 {src.suffix}。支持：{'、'.join(sorted(SUPPORTED_EXT))}")
 
     info = probe(src, manual_ffmpeg)
+    limit_error = duration_limit_error(info.duration_s)
+    if limit_error:                      # 解码前就拒绝，避免撑爆内存
+        raise ValueError(limit_error)
 
     warnings: list[str] = []
     loaded = _load_with_soundfile(src)

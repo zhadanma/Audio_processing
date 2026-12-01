@@ -434,7 +434,7 @@ class MainWindow(QMainWindow):
         c.exportFailed.connect(self._on_error)
         c.exportCancelled.connect(
             lambda: self.statusBar().showMessage("已取消导出（未留下半成品）"))
-
+        c.longAudioWarning.connect(self._on_long_audio)
     # ---------- 动作 ----------
     def _on_import(self) -> None:
         if self.controller is None:
@@ -522,6 +522,8 @@ class MainWindow(QMainWindow):
             return False
         if key == "exports":
             return self.controller.clear_exports()
+        if key == "cache":
+            return self.controller.clear_cache()
         return self.controller.remove_separation_node(key)
 
     def _on_about(self) -> None:        QMessageBox.about(
@@ -614,7 +616,10 @@ class MainWindow(QMainWindow):
         if self._peaks_loader is not None and self._peaks_loader.isRunning():
             self._peaks_loader.requestInterruption()
             self._peaks_loader.wait(2000)
-        loader = PeakLoader(entries, parent=self)
+        cache_dir = None
+        if self.controller is not None and self.controller.project_store is not None:
+            cache_dir = self.controller.project_store.dir / "cache"
+        loader = PeakLoader(entries, parent=self, cache_dir=cache_dir)
         loader.loaded.connect(self._on_peaks_loaded)
         loader.failed.connect(lambda msg: self.statusBar().showMessage(f"波形生成失败：{msg}"))
         self._peaks_loader = loader
@@ -656,6 +661,8 @@ class MainWindow(QMainWindow):
     def _on_error(self, message: str) -> None:
         QMessageBox.warning(self, "操作未完成", message)
 
+    def _on_long_audio(self, message: str) -> None:
+        QMessageBox.information(self, "长音频提示", message)
     def _on_export_started(self) -> None:
         self.progress.setValue(0)
 

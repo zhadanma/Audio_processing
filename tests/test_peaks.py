@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from app.core.peaks import compute_peaks, compute_peaks_from_array
+from app.core.peaks import compute_peaks, compute_peaks_cached, compute_peaks_from_array
 
 
 def test_bucket_count_matches_duration():
@@ -61,3 +61,77 @@ def test_streaming_file_matches_array(tmp_path):
     assert from_file.bucket_frames == from_array.bucket_frames
     assert np.allclose(from_file.mins, from_array.mins[:len(from_file.mins)], atol=1e-6)
     assert np.allclose(from_file.maxs, from_array.maxs[:len(from_file.maxs)], atol=1e-6)
+
+# ---------- 缓存（FR-404） ----------
+def make_stem(tmp_path, seconds: float = 1.0, seed: int = 3):
+    rng = np.random.default_rng(seed)
+    data = (rng.standard_normal((int(44100 * seconds), 2)) * 0.1).astype(np.float32)
+    path = tmp_path / "stem.wav"
+    sf.write(str(path), data, 44100, subtype="FLOAT")
+    return path
+
+
+def count_calls(monkeypatch):
+    from app.core import peaks as peaks_mod
+    calls = {"n": 0}
+    real = peaks_mod.compute_peaks
+
+    def counted(*args, **kwargs):
+        calls["n"] += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(peaks_mod, "compute_peaks", counted)
+    return peaks_mod, calls
+
+
+def test_cache_hit_skips_recompute(tmp_path, monkeypatch):
+    path = make_stem(tmp_path)
+    cache = tmp_path / "cache"
+    peaks_mod, calls = count_calls(monkeypatch)
+
+    first = peaks_mod.compute_peaks_cached(path, cache)
+    second = peaks_mod.compute_peaks_cached(path, cache)
+
+    assert calls["n"] == 1
+    assert np.allclose(first.mins, second.mins)
+    assert np.allclose(first.maxs, second.maxs)
+    assert first.total_frames == second.total_frames == second.total_frames
+    assert list(cache.glob("*.npz"))
+
+
+def test_corrupt_cache_falls_back_to_recompute(tmp_path, monkeypatch):
+    path = make_stem(tmp_path)
+    cache = tmp_path / "cache"
+    peaks_mod, calls = count_calls(monkeypatch)
+
+    envelope = peaks_mod.compute_peaks_cached(path, cache)
+    cache_file = next(cache.glob("*.npz"))
+    cache_file.write_bytes(b"not a npz")
+
+    again = peaks_mod.compute_peaks_cached(path, cache)
+    assert calls["n"] == 2
+    assert np.allclose(envelope.maxs, again.maxs)
+
+
+def test_cache_invalidated_when_file_changes(tmp_path, monkeypatch):
+    path = make_stem(tmp_path, seconds=1.0)
+    cache = tmp_path / "cache"
+    peaks_mod, calls = count_calls(monkeypatch)
+
+    peaks_mod.compute_peaks_cached(path, cache)
+    # 重写文件：大小与 mtime 都变，缓存键不同
+    data = np.full((44100 * 2, 2), 0.2, np.float32)
+    sf.write(str(path), data, 44100, subtype="FLOAT")
+
+    envelope = peaks_mod.compute_peaks_cached(path, cache)
+    assert calls["n"] == 2
+    assert envelope.total_frames == 44100 * 2
+    assert len(list(cache.glob("*.npz"))) == 2
+
+
+def test_without_cache_dir_always_computes(tmp_path, monkeypatch):
+    path = make_stem(tmp_path)
+    peaks_mod, calls = count_calls(monkeypatch)
+    peaks_mod.compute_peaks_cached(path, None)
+    peaks_mod.compute_peaks_cached(path, None)
+    assert calls["n"] == 2

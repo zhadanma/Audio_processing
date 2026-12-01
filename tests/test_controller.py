@@ -236,3 +236,21 @@ def test_clear_exports_removes_files(tmp_path, qapp):
     assert exports.exists() and not any(exports.iterdir())
     assert controller.clear_exports() is False        # 已经空了
     controller.shutdown()
+
+def test_waveform_cache_row_and_clear(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    cache = project_store.dir / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "stem-1-2-120.v1.npz").write_bytes(b"x" * 2048)
+
+    items = {i.key: i for i in controller.usage_report()}
+    assert "cache" in items
+    assert items["cache"].removable is True
+    assert items["cache"].size_bytes >= 2048
+
+    assert controller.clear_cache() is True
+    assert not any(cache.iterdir())
+    assert controller.clear_cache() is False
+    controller.shutdown()

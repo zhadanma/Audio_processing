@@ -75,13 +75,14 @@ def project_usage(project: Project, project_dir: Path) -> list[UsageItem]:
         walk(key, node)
 
     for key, label, kind in (("original", "原始音频", "original"),
-                             ("exports", "导出文件", "exports")):
+                             ("exports", "导出文件", "exports"),
+                             ("cache", "波形缓存", "cache")):
         path = project_dir / key
         size, files = dir_size(path)
         if files:
             items.append(UsageItem(key=key, label=label, path=path,
                                    size_bytes=size, files=files, kind=kind,
-                                   removable=(kind == "exports")))
+                                   removable=(kind in ("exports", "cache"))))
 
     # 其余文件（project.json、波形缓存等）
     accounted = sum(i.size_bytes for i in items)

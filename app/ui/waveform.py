@@ -13,7 +13,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QColor
 
-from app.core.peaks import PeakEnvelope, compute_peaks
+from app.core.peaks import PeakEnvelope, compute_peaks_cached
 
 log = logging.getLogger("app.waveform")
 
@@ -49,21 +49,24 @@ class TimeAxis(pg.AxisItem):
 
 
 class PeakLoader(QThread):
-    """后台计算各轨包络（首次打开项目时扫一遍 FLAC，避免卡界面）。"""
+    """后台计算各轨包络（首次打开项目时扫一遍 FLAC，结果缓存到项目 cache/）。"""
 
     loaded = Signal(object)          # list[(key, label, PeakEnvelope)]
     failed = Signal(str)
 
-    def __init__(self, entries: list[tuple[str, str, Path]], parent=None) -> None:
+    def __init__(self, entries: list[tuple[str, str, Path]], parent=None,
+                 cache_dir: Path | None = None) -> None:
         super().__init__(parent)
         self.entries = [(key, label, Path(path)) for key, label, path in entries]
+        self.cache_dir = Path(cache_dir) if cache_dir else None
 
     def run(self) -> None:            # noqa: D102
         try:
             out = []
             for key, label, path in self.entries:
                 if path.exists():
-                    out.append((key, label, compute_peaks(path)))
+                    out.append((key, label,
+                                compute_peaks_cached(path, self.cache_dir)))
             self.loaded.emit(out)
         except Exception as exc:      # 文件损坏不该让整个界面炸掉
             log.exception("波形包络计算失败")

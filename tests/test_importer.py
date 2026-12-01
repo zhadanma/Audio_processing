@@ -1,6 +1,8 @@
 """导入的规格统一逻辑（不需要真实音频文件的部分）。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -44,3 +46,31 @@ def test_sha256_matches_hashlib(tmp_path):
 @pytest.mark.parametrize("ext", [".mp3", ".m4a", ".flac", ".wav", ".ogg"])
 def test_supported_extensions(ext):
     assert ext in SUPPORTED_EXT
+
+def test_long_audio_limit_rejects_before_decoding(tmp_path, monkeypatch):
+    """超过 2 小时在解码前就拒绝（避免把几 GB 音频读进内存）。"""
+    import soundfile as sf
+    from app.io import importer
+    from app.io.ffmpeg import MediaInfo
+
+    src = tmp_path / "long.wav"
+    sf.write(str(src), np.zeros((1000, 2), np.float32), 44100, subtype="PCM_16")
+
+    monkeypatch.setattr(importer, "probe",
+                        lambda path, *a, **k: MediaInfo(path=Path(path), duration_s=8000.0,
+                                                  sample_rate=44100, channels=2,
+                                                  codec="pcm_s16le"))
+    with pytest.raises(ValueError) as exc:
+        importer.import_audio(src, tmp_path / "proj")
+    assert "2 小时" in str(exc.value)
+    assert not (tmp_path / "proj").exists()          # 没有产生任何项目文件
+
+
+def test_duration_helpers_ranges():
+    from app.io.importer import duration_limit_error, long_audio_hint
+
+    assert duration_limit_error(600) is None
+    assert duration_limit_error(7_300) is not None
+    assert long_audio_hint(600) is None
+    hint = long_audio_hint(1_200)
+    assert hint is not None and "20 分钟" in hint and "分离" in hint
