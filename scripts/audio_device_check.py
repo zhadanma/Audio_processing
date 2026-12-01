@@ -85,10 +85,36 @@ def main() -> int:
         time.sleep(0.02)
     print(f"seek + 静音后位置 {engine.position_s:.2f} s", flush=True)
 
+    # 暂停/继续：应从上一次位置接着放
+    engine.seek(1.0)
+    time.sleep(0.2)
+    engine.pause()
+    paused_at = engine.position_s
+    engine.play()
+    deadline = time.time() + 4.0
+    while time.time() < deadline and engine.position_s < paused_at + 0.3:
+        app.processEvents()
+        time.sleep(0.02)
+    resumed = engine.position_s
+    print(f"暂停于 {paused_at:.2f}s，继续后 {resumed:.2f}s（underflow {engine.underruns}）",
+          flush=True)
+
+    # A/B 循环：位置继续走、不报错、mixer 不越过 B 点太多
+    engine.set_loop(0.5, 1.0)
+    engine.set_loop_enabled(True)
+    engine.seek(0.6)
+    time.sleep(1.5)
+    loop_pos = engine.mixer.position_s if engine.mixer else 0.0
+    print(f"循环 0.5-1.0s 播放 1.5s 后 mixer 位置 {loop_pos:.2f}s，"
+          f"underflow {engine.underruns}", flush=True)
+    ok_loop = 0.4 <= loop_pos <= 1.15
+    engine.clear_loop()
+
     engine.stop()
     engine.shutdown()
 
-    ok = first >= 1.0 and not errors
+    ok = (first >= 1.0 and not errors and resumed >= paused_at + 0.25
+          and ok_loop and engine.underruns == 0)
     print("PASS" if ok else f"FAIL：{errors}", flush=True)
     return 0 if ok else 1
 

@@ -1,16 +1,20 @@
-"""播放引擎：sounddevice 输出 + 分块混音。
+"""播放引擎：sounddevice 输出 + 预渲染线程（回调里不碰磁盘）。
 
 线程模型：
-- PortAudio 回调线程只做数值计算（`Mixer.render`），不碰 Qt、不碰文件句柄之外的资源；
-- UI 线程用 30 Hz 定时器读取播放位置并上报，进度显示不依赖回调；
-- 播放状态变化统一走 Qt 信号（从 UI 线程发出），避免跨线程直连槽。
+- **预渲染线程**按块调用 `Mixer.render`（FLAC 解码、读盘都在这里），
+  把混好的块塞进有界队列；队列长度 = 提前渲染的音频量（默认 8 块 ≈ 186 ms）。
+- **PortAudio 回调线程**只做 `queue.get_nowait()` + 拷贝，队列空就补静音并计数，
+  不会因为磁盘慢而卡住设备；这是"开头一卡一卡"的根治办法。
+- **UI 线程**用 30 Hz 定时器读播放位置，不参与渲染。
 
-采样率：优先 44.1 kHz（素材原始采样率，免重采样）。设备不支持时退到设备默认
-采样率，并把素材一次性重采样进内存——这属于兼容路径，正常情况不会走到。
+播放位置以"回调实际取走的帧数"为准（`_position_frames`），
+所以预渲染跑在前面不会让进度条跳。
 """
 from __future__ import annotations
 
 import logging
+import queue
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +30,77 @@ log = logging.getLogger("app.audio")
 
 DEFAULT_SAMPLE_RATE = 44100
 BLOCK_FRAMES = 1024
+RENDER_AHEAD_BLOCKS = 8          # ≈ 186 ms 的提前量
+
+
+class _RenderAhead(threading.Thread):
+    """后台把音频渲染成块，供回调直接取用。"""
+
+    def __init__(self, engine: "AudioEngine", mixer: Mixer, block: int,
+                 capacity: int) -> None:
+        super().__init__(name="audio-render-ahead", daemon=True)
+        self.engine = engine
+        self.mixer = mixer
+        self.block = block
+        self.queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=max(2, capacity))
+        self.done = False
+        self.underruns = 0
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+
+    # ---------- 供回调/UI 调用 ----------
+    def pop(self) -> np.ndarray | None:
+        try:
+            return self.queue.get_nowait()
+        except queue.Empty:
+            return None
+
+    def seek(self, frame: int) -> None:
+        with self._lock:
+            self.mixer.seek(int(frame))
+            self.done = False
+            self._drain()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self._drain()            # 解除可能卡在 put 上的线程
+        self.join(timeout=2.0)
+        self._drain()
+
+    # ---------- 线程体 ----------
+    def run(self) -> None:      # noqa: D102
+        sr = self.mixer.sample_rate or DEFAULT_SAMPLE_RATE
+        while not self._stop_event.is_set():
+            with self._lock:
+                if (self.engine.loop_enabled
+                        and self.mixer.position_s >= self.engine.loop_end_s):
+                    self.mixer.seek(int(round(self.engine.loop_start_s * sr)))
+                block = self.mixer.render(self.block)
+                finished = self.mixer.at_end and not self.engine.loop_enabled
+                self.done = finished
+            if self._put(block, timeout=1.0 if finished else 0.2) is False:
+                break
+            if finished:
+                break
+
+    def _put(self, block: np.ndarray, timeout: float) -> bool:
+        import time
+        deadline = time.monotonic() + timeout
+        while not self._stop_event.is_set():
+            try:
+                self.queue.put(block, timeout=0.05)
+                return True
+            except queue.Full:
+                if time.monotonic() >= deadline:
+                    return False
+        return False
+
+    def _drain(self) -> None:
+        while True:
+            try:
+                self.queue.get_nowait()
+            except queue.Empty:
+                return
 
 
 class AudioEngine(QObject):
@@ -43,12 +118,16 @@ class AudioEngine(QObject):
         self.mix: ResolvedMix | None = None
         self.mixer: Mixer | None = None
         self.sample_rate = DEFAULT_SAMPLE_RATE
-        self._stream: sd.OutputStream | None = None
-        self._playing = False
-        self._end_reached = False
+        self.underruns = 0
         self.loop_enabled = False
         self.loop_start_s = 0.0
         self.loop_end_s = 0.0
+        self._stream: sd.OutputStream | None = None
+        self._renderer: _RenderAhead | None = None
+        self._playing = False
+        self._end_reached = False
+        self._position_frames = 0
+        self._carry = np.zeros((0, 2), dtype=np.float32)   # 回调块与渲染块不对齐时的余量
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
@@ -74,6 +153,7 @@ class AudioEngine(QObject):
         if total <= 0:
             total = max(t.source.frames for t in tracks)
         self.mixer = Mixer(tracks, total, self.sample_rate, master_db=mix.master_gain_db)
+        self._position_frames = 0
         self.loaded.emit(self.duration_s)
         return True
 
@@ -123,7 +203,7 @@ class AudioEngine(QObject):
 
     @property
     def position_s(self) -> float:
-        return self.mixer.position_s if self.mixer else 0.0
+        return self._position_frames / float(self.sample_rate or 44100)
 
     @property
     def is_playing(self) -> bool:
@@ -135,9 +215,9 @@ class AudioEngine(QObject):
             return
         if self._playing:
             return
-        if self.mixer.at_end:
-            start = self.loop_start_s if self.loop_enabled else 0.0
-            self.mixer.seek(int(round(start * self.sample_rate)))
+        if self.mixer.at_end and self._position_frames >= self.mixer.total_frames:
+            self._position_frames = self._loop_start_frame()
+            self.mixer.seek(self._position_frames)
         try:
             self._open_stream()
         except Exception as exc:
@@ -145,6 +225,8 @@ class AudioEngine(QObject):
             self.errorOccurred.emit(f"无法打开音频输出设备：{exc}")
             return
         self._end_reached = False
+        self.underruns = 0
+        self._start_renderer(self._position_frames)
         self._stream.start()
         self._playing = True
         self._timer.start()
@@ -160,13 +242,16 @@ class AudioEngine(QObject):
                 self._stream.stop()
             except Exception:
                 pass
+        self._stop_renderer()
         self.stateChanged.emit(False)
 
     def stop(self) -> None:
         was_playing = self._playing
         self._playing = False
         self._timer.stop()
+        self._stop_renderer()
         self._close_stream()
+        self._position_frames = 0
         if self.mixer is not None:
             self.mixer.seek(0)
         if was_playing:
@@ -176,7 +261,11 @@ class AudioEngine(QObject):
         if self.mixer is None:
             return
         seconds = max(0.0, min(float(seconds), self.duration_s))
-        self.mixer.seek(int(round(seconds * self.sample_rate)))
+        self._position_frames = int(round(seconds * self.sample_rate))
+        if self._renderer is not None:
+            self._renderer.seek(self._position_frames)
+        else:
+            self.mixer.seek(self._position_frames)
         self.positionChanged.emit(self.position_s)
 
     # ---------- 混音参数（播放中实时生效） ----------
@@ -211,7 +300,24 @@ class AudioEngine(QObject):
         self.loop_enabled = False
         self.loop_start_s = self.loop_end_s = 0.0
 
+    def _loop_start_frame(self) -> int:
+        start = self.loop_start_s if self.loop_enabled else 0.0
+        return int(round(start * self.sample_rate))
+
     # ---------- 内部 ----------
+    def _start_renderer(self, position_frames: int) -> None:
+        if self.mixer is None:
+            return
+        self._renderer = _RenderAhead(self, self.mixer, BLOCK_FRAMES,
+                                      RENDER_AHEAD_BLOCKS)
+        self._renderer.seek(position_frames)
+        self._renderer.start()
+
+    def _stop_renderer(self) -> None:
+        if self._renderer is not None:
+            self._renderer.stop()
+            self._renderer = None
+
     def _open_stream(self) -> None:
         if self._stream is not None:
             return
@@ -221,9 +327,10 @@ class AudioEngine(QObject):
             dtype="float32",
             blocksize=BLOCK_FRAMES,
             device=self.device_name,
+            latency="high",              # 给驱动多一点缓冲，进一步减少 underflow
             callback=self._callback,
         )
-        log.info("音频输出已打开：按照 %s Hz / %s 帧", self.sample_rate, BLOCK_FRAMES)
+        log.info("音频输出已打开：%s Hz / %s 帧", self.sample_rate, BLOCK_FRAMES)
 
     def _close_stream(self) -> None:
         if self._stream is not None:
@@ -237,32 +344,55 @@ class AudioEngine(QObject):
     def _callback(self, outdata, frames, time_info, status) -> None:      # noqa: ARG002
         if status:
             log.debug("音频回调状态：%s", status)
-        if self.mixer is None or self._end_reached:
+        renderer = self._renderer
+        if renderer is None:
             outdata.fill(0)
             raise sd.CallbackStop()
-        # 循环区间：到 B 点就跳回 A 点（在回调线程里做，避免 UI 定时器的抖动）
-        if self.loop_enabled and self.mixer.position_s >= self.loop_end_s:
-            self.mixer.seek(int(round(self.loop_start_s * self.sample_rate)))
-        block = self.mixer.render(frames)
-        outdata[:] = block
-        if self.mixer.at_end and not self.loop_enabled:
+
+        outdata.fill(0)
+        filled = 0
+        while filled < frames:
+            if len(self._carry):
+                n = min(frames - filled, len(self._carry))
+                outdata[filled:filled + n] = self._carry[:n]
+                self._carry = self._carry[n:]
+                filled += n
+                continue
+            block = renderer.pop()
+            if block is None:
+                break
+            self._carry = block
+        self._position_frames += filled
+
+        if filled >= frames:
+            return
+        # 没凑够一整块：要么播完了，要么磁盘跟不上
+        if renderer.done and not len(self._carry):
             self._end_reached = True
+            raise sd.CallbackStop()
+        self.underruns += 1
+        if self.underruns <= 3:
+            log.warning("音频缓冲被取空（第 %s 次），磁盘可能较慢", self.underruns)
 
     def _tick(self) -> None:
         if self.mixer is None:
             return
         self.positionChanged.emit(self.position_s)
-        if self._end_reached or self.mixer.at_end:
+        if self._end_reached or (self._renderer is not None
+                                 and self._renderer.done
+                                 and self._position_frames >= self.mixer.total_frames):
             self._timer.stop()
             self._playing = False
+            self._stop_renderer()
             self._close_stream()
             self.stateChanged.emit(False)
             self.finished.emit()
 
     def shutdown(self) -> None:
-        """退出时释放设备与文件句柄。"""
+        """退出时释放设备、预渲染线程与文件句柄。"""
         self._playing = False
         self._timer.stop()
+        self._stop_renderer()
         self._close_stream()
         if self.mixer is not None:
             self.mixer.close()
