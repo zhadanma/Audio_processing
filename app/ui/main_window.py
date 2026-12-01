@@ -5,13 +5,17 @@ M1 阶段先搭骨架与布局（对齐需求 §5.1 的线框图），业务逻�
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QSlider,
@@ -22,10 +26,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.controller import AppController
 from app.settings import Settings
 
 TRACK_COLUMNS = ("轨道", "M", "S", "音量")
 STEM_PREVIEW = ("人声", "鼓", "贝斯", "吉他", "钢琴", "其他")
+STEM_LABELS = {
+    "vocals": "人声", "drums": "鼓", "bass": "贝斯",
+    "guitar": "吉他", "piano": "钢琴", "other": "其他",
+}
 
 
 class TransportBar(QWidget):
@@ -86,11 +95,13 @@ class TransportBar(QWidget):
 
 
 class MainWindow(QMainWindow):
-    """主窗口。M1 骨架：只负责布局与菜单/工具栏接线占位。"""
+    """主窗口。M1：导入 → 分离闭环已接线，播放/波形/导出待接入。"""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings,
+                 controller: AppController | None = None) -> None:
         super().__init__()
         self.settings = settings
+        self.controller = controller
         self.setWindowTitle("音频分轨处理")
         self.resize(1280, 800)
 
@@ -98,12 +109,26 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
         self._build_central()
         self._build_menu()
+        if self.controller is not None:
+            self._connect_controller()
         self.statusBar().showMessage("就绪 —— 拖入音频文件或使用「导入」")
 
     # ---------- 菜单与动作 ----------
     def _build_actions(self) -> None:
         self.act_import = QAction("导入(&I)…", self)
         self.act_import.setShortcut("Ctrl+O")
+        self.act_import.triggered.connect(self._on_import)
+
+        self.act_separate = QAction("分离(&R)", self)
+        self.act_separate.setShortcut("Ctrl+R")
+        self.act_separate.setToolTip("用 6 轨 BS-RoFormer 分离当前项目")
+        self.act_separate.triggered.connect(self._on_separate)
+        self.act_separate.setEnabled(False)
+
+        self.act_cancel = QAction("取消任务", self)
+        self.act_cancel.triggered.connect(self._on_cancel)
+        self.act_cancel.setEnabled(False)
+
         self.act_export = QAction("导出(&E)…", self)
         self.act_export.setShortcut("Ctrl+E")
         self.act_save = QAction("保存项目(&S)", self)
@@ -118,6 +143,9 @@ class MainWindow(QMainWindow):
         tb = self.addToolBar("主工具栏")
         tb.setMovable(False)
         tb.addAction(self.act_import)
+        tb.addAction(self.act_separate)
+        tb.addAction(self.act_cancel)
+        tb.addSeparator()
         tb.addAction(self.act_save)
         tb.addAction(self.act_export)
         tb.addSeparator()
@@ -184,6 +212,9 @@ class MainWindow(QMainWindow):
         m_file.addAction(self.act_quit)
 
         m_project = mb.addMenu("项目(&P)")
+        m_project.addAction(self.act_separate)
+        m_project.addAction(self.act_cancel)
+        m_project.addSeparator()
         m_project.addAction("最近打开（占位）")
 
         m_settings = mb.addMenu("设置(&S)")
@@ -191,3 +222,60 @@ class MainWindow(QMainWindow):
 
         m_help = mb.addMenu("帮助(&H)")
         m_help.addAction(self.act_about)
+
+    # ---------- 控制器接线 ----------
+    def _connect_controller(self) -> None:
+        c = self.controller
+        c.projectChanged.connect(self._on_project_changed)
+        c.progressChanged.connect(self._on_progress)
+        c.busyChanged.connect(self._on_busy)
+        c.statusChanged.connect(lambda msg: self.statusBar().showMessage(msg))
+        c.errorOccurred.connect(self._on_error)
+
+    def _on_import(self) -> None:
+        if self.controller is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "导入音频", "", "音频文件 (*.mp3 *.wav *.flac *.m4a *.aac *.ogg *.aiff)")
+        if path:
+            self.controller.import_file(Path(path))
+
+    def _on_separate(self) -> None:
+        if self.controller is not None:
+            self.controller.start_separation()
+
+    def _on_cancel(self) -> None:
+        if self.controller is not None:
+            self.controller.cancel_separation()
+
+    def _on_project_changed(self, project) -> None:
+        if project is None:
+            return
+        self.act_separate.setEnabled(True)
+        self.setWindowTitle(f"音频分轨处理 — {project.name}")
+        self._fill_tracks_from_project(project)
+
+    def _on_progress(self, fraction: float, message: str) -> None:
+        self.progress.setValue(int(max(0.0, min(1.0, fraction)) * 100))
+        self.statusBar().showMessage(message)
+
+    def _on_busy(self, busy: bool) -> None:
+        self.act_separate.setEnabled(not busy and self.controller is not None
+                                     and self.controller.project is not None)
+        self.act_cancel.setEnabled(busy)
+        self.act_import.setEnabled(not busy)
+
+    def _on_error(self, message: str) -> None:
+        QMessageBox.warning(self, "操作未完成", message)
+
+    def _fill_tracks_from_project(self, project) -> None:
+        """按项目里的分离结果重建轨道树（子轨缩进留待级联细分接入）。"""
+        self.track_tree.clear()
+        stems = getattr(project, "stems", {}) or {}
+        if not stems:
+            self._fill_placeholder_tracks()
+            return
+        for node in stems.values():
+            for key in node.files:
+                item = QTreeWidgetItem([STEM_LABELS.get(key, key), "", "", "0.0 dB"])
+                self.track_tree.addTopLevelItem(item)

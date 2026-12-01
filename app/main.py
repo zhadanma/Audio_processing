@@ -1,8 +1,8 @@
 """应用入口：QApplication、日志、全局异常钩子、主窗口。
 
 启动方式：
+    .\\run.ps1                       （推荐，使用项目内置运行时）
     python -m app.main
-或打包后的可执行文件（M3）。
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from logging.handlers import RotatingFileHandler
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from app.controller import AppController
 from app.settings import SettingsStore
 from app.ui.main_window import MainWindow
 
@@ -27,7 +28,8 @@ def setup_logging(log_dir) -> logging.Logger:
     handler.setFormatter(logging.Formatter(LOG_FORMAT))
     root = logging.getLogger()
     root.setLevel(logging.INFO)
-    root.addHandler(handler)
+    if not any(isinstance(h, RotatingFileHandler) for h in root.handlers):
+        root.addHandler(handler)
     return logging.getLogger("app")
 
 
@@ -56,7 +58,8 @@ def main() -> int:
     app.setOrganizationName("AudioProcessing")
     install_exception_hook(logger)
 
-    window = MainWindow(settings)
+    controller = AppController(store, settings)
+    window = MainWindow(settings, controller)
     window.show()
     return app.exec()
 

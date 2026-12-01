@@ -36,13 +36,18 @@ class SourceInfo(BaseModel):
 
 
 class StemNode(BaseModel):
-    """一层分离结果。children 以父 stem key 为键。"""
+    """一层分离结果。children 以父 stem key 为键。
+
+    `peak_scale`：落盘时对整组 stem 施加的统一衰减系数（避免峰值 >1 时削波）。
+    播放与导出必须乘 1/peak_scale 还原原始相对电平。
+    """
 
     model_id: str
     parent: str | None = None
     created_at: str = Field(default_factory=now_iso)
     files: dict[str, str] = Field(default_factory=dict)      # stem_key -> 相对路径
     children: dict[str, "StemNode"] = Field(default_factory=dict)
+    peak_scale: float = 1.0
 
 
 class TrackMix(BaseModel):

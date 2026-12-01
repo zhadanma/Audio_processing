@@ -28,7 +28,7 @@ class ImportResult:
     sample_rate: int
     info: MediaInfo
     sha256: str
-    original_copy: Path
+    original_copy: Path | None
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -79,11 +79,13 @@ def _load_with_ffmpeg(path: Path, manual_ffmpeg: str | None, scratch: Path) -> t
     return data, sr
 
 
-def import_audio(src: Path, project_dir: Path, manual_ffmpeg: str | None = None) -> ImportResult:
-    """导入一首歌到项目目录。
+def import_audio(src: Path, project_dir: Path, manual_ffmpeg: str | None = None,
+                 copy_original: bool = True) -> ImportResult:
+    """导入一首歌。
 
-    - 源文件复制进 `project_dir/original/`（FR-104：项目自包含）；
-    - 返回统一规格的 float32 音频与元数据；
+    - 解码并统一为 44.1 kHz / 立体声 / float32（FR-103）；
+    - `copy_original=True` 时把源文件复制进 `project_dir/original/`（FR-104）；
+      调用方若需要先建项目再入库，可传 False 并自行复制（见 AppController）；
     - 解码/解析失败抛出带可行动文案的异常（FR-801）。
     """
     src = Path(src).expanduser().resolve()
@@ -109,18 +111,20 @@ def import_audio(src: Path, project_dir: Path, manual_ffmpeg: str | None = None)
 
     audio = to_stereo_44k(data, sr)
 
-    # 源文件入库
-    original_dir = Path(project_dir) / "original"
-    original_dir.mkdir(parents=True, exist_ok=True)
-    original_copy = original_dir / src.name
-    if original_copy.resolve() != src:
-        shutil.copy2(src, original_copy)
+    # 源文件入库（默认行为）
+    original_copy: Path | None = None
+    if copy_original:
+        original_dir = Path(project_dir) / "original"
+        original_dir.mkdir(parents=True, exist_ok=True)
+        original_copy = original_dir / src.name
+        if original_copy.resolve() != src:
+            shutil.copy2(src, original_copy)
 
     return ImportResult(
         audio=audio,
         sample_rate=TARGET_SR,
         info=info,
-        sha256=sha256_of(original_copy),
+        sha256=sha256_of(original_copy or src),
         original_copy=original_copy,
         warnings=warnings,
     )
