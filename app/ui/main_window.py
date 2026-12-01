@@ -34,7 +34,7 @@ from app.io.ffmpeg import find_binary
 from app.settings import Settings
 from app.ui.export_dialog import ExportDialog
 from app.ui.settings_dialog import SettingsDialog
-from app.ui.track_panel import TrackPanel, label_for
+from app.ui.track_panel import STEM_ORDER, RowSpec, TrackPanel, label_for
 from app.ui.waveform import PeakLoader, WaveformView
 
 
@@ -179,6 +179,12 @@ class MainWindow(QMainWindow):
         self.act_cancel.triggered.connect(self._on_cancel)
         self.act_cancel.setEnabled(False)
 
+        self.act_drums = QAction("鼓组细分(&D)", self)
+        self.act_drums.setShortcut("Ctrl+D")
+        self.act_drums.setToolTip("用 DrumSep 把鼓轨拆成 底鼓/军鼓/嗵鼓/镲片")
+        self.act_drums.triggered.connect(self._on_separate_drums)
+        self.act_drums.setEnabled(False)
+
         self.act_export = QAction("导出混音(&E)…", self)
         self.act_export.setShortcut("Ctrl+E")
         self.act_export.triggered.connect(self._on_export)
@@ -207,6 +213,7 @@ class MainWindow(QMainWindow):
         tb.addAction(self.act_import)
         tb.addAction(self.act_open)
         tb.addAction(self.act_separate)
+        tb.addAction(self.act_drums)
         tb.addAction(self.act_cancel)
         tb.addSeparator()
         tb.addAction(self.act_save)
@@ -275,6 +282,7 @@ class MainWindow(QMainWindow):
 
         m_project = mb.addMenu("项目(&P)")
         m_project.addAction(self.act_separate)
+        m_project.addAction(self.act_drums)
         m_project.addAction(self.act_cancel)
         m_project.addSeparator()
         self.recent_menu = m_project.addMenu("最近打开")
@@ -350,6 +358,12 @@ class MainWindow(QMainWindow):
         self.controller.cancel_separation()
         self.controller.cancel_export()
 
+    def _on_separate_drums(self) -> None:
+        if self.controller is None:
+            return
+        self.progress.setValue(0)
+        self.controller.start_drum_separation()
+
     def _on_save(self) -> None:
         if self.controller is not None:
             self.controller.save_project()
@@ -407,6 +421,7 @@ class MainWindow(QMainWindow):
             return
         self.act_separate.setEnabled(True)
         self.act_export.setEnabled(bool(project.stems))
+        self._refresh_drum_action()
         self.setWindowTitle(f"音频分轨处理 — {project.name}")
         self.transport.set_duration(project.source.duration_s)
         self.transport.set_position(0.0)
@@ -414,9 +429,14 @@ class MainWindow(QMainWindow):
     def _on_mix_changed(self, resolved: ResolvedMix | None) -> None:
         if resolved is None:
             return
-        self.track_panel.set_mix(resolved)
+        rows = self._track_rows(resolved)
+        self.track_panel.set_rows(rows)
         self.act_export.setEnabled(bool(resolved.tracks))
-        entries = [(t.key, label_for(t.key), t.path) for t in resolved.tracks]
+        self._refresh_drum_action()
+        # 波形按面板顺序排列（组本身没有音轨），保证左右两侧一一对应
+        leaves = {t.key: t for t in resolved.tracks}
+        entries = [(r.key, r.label, leaves[r.key].path)
+                   for r in rows if not r.is_group and r.key in leaves]
         key = tuple(str(p) for _k, _l, p in entries)
         if not entries:
             self._peaks_key = None
@@ -426,6 +446,39 @@ class MainWindow(QMainWindow):
             return
         self._peaks_key = key
         self._start_peak_loader(entries)
+
+    def _track_rows(self, resolved: ResolvedMix) -> list[RowSpec]:
+        """把解析结果展开成"组行 + 叶子行"，组的增益/静音/独奏向下作用于子轨。"""
+        project = self.controller.project if self.controller else None
+        mix = project.mix.tracks if project is not None else {}
+        rows: list[RowSpec] = []
+        seen: set[str] = set()
+        for leaf in resolved.tracks:
+            for depth, ancestor in enumerate(leaf.spec.ancestors):
+                if ancestor in seen:
+                    continue
+                seen.add(ancestor)
+                state = mix.get(ancestor)
+                rows.append(RowSpec(
+                    key=ancestor, label=label_for(ancestor) + "（细分）",
+                    gain_db=state.gain_db if state else 0.0,
+                    muted=state.muted if state else False,
+                    soloed=state.soloed if state else False,
+                    depth=depth, is_group=True))
+            state = mix.get(leaf.key)
+            rows.append(RowSpec(
+                key=leaf.key, label=label_for(leaf.key),
+                gain_db=state.gain_db if state else 0.0,
+                muted=state.muted if state else False,
+                soloed=state.soloed if state else False,
+                depth=len(leaf.spec.ancestors), is_group=False))
+        rows.sort(key=lambda r: (STEM_ORDER.get(r.key.split(":")[-1], 99.0), r.depth))
+        return rows
+
+    def _refresh_drum_action(self) -> None:
+        can = (self.controller is not None
+               and self.controller.expandable_drum_parent() is not None)
+        self.act_drums.setEnabled(bool(can))
 
     def _start_peak_loader(self, entries) -> None:
         if self._peaks_loader is not None and self._peaks_loader.isRunning():
@@ -455,9 +508,11 @@ class MainWindow(QMainWindow):
         self.act_import.setEnabled(not busy)
         self.act_open.setEnabled(not busy)
         if busy:
+            self.act_drums.setEnabled(False)
             self.progress.setValue(0)
             self.progress.show()
         else:
+            self._refresh_drum_action()
             self.progress.setValue(100)
             self.progress.hide()
 

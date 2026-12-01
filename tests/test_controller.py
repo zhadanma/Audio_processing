@@ -128,3 +128,42 @@ def test_play_without_stems_is_rejected(tmp_path, qapp):
     controller.play()
     assert errors and "分离" in errors[0]
     controller.shutdown()
+
+def test_drum_expansion_creates_child_node(tmp_path, qapp):
+    """鼓组细分完成后：drums 变组，子轨替换它参与混音。"""
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    assert controller.expandable_drum_parent() == NODE
+
+    kick = project_store.dir / "stems" / "kick.flac"
+    sf.write(str(kick), np.full((SR, 2), 0.1, np.float32), SR, subtype="PCM_24")
+    controller._on_drums_separated({"kick": kick},
+                                   project_store.dir / "stems" / "drumsep_htdemucs", NODE)
+
+    child_key = f"{NODE}__drumsep_htdemucs"
+    child = controller.project.stems[NODE].children[child_key]
+    assert child.parent == NODE and child.parent_stem == "drums"
+    assert controller.expandable_drum_parent() is None      # 已细分过
+
+    mix = controller.resolved_mix()
+    keys = [t.key for t in mix.tracks]
+    assert leaf_key(NODE, "drums") not in keys
+    assert leaf_key("bs_roformer_sw6__drumsep_htdemucs", "kick") in keys
+    assert leaf_key(NODE, "vocals") in keys
+
+    # 重新打开后结构仍在
+    controller2 = make_controller(tmp_path)
+    controller2.open_project(project_store.dir)
+    assert child_key in controller2.project.stems[NODE].children
+    controller.shutdown()
+    controller2.shutdown()
+
+
+def test_drum_separation_requires_parent_stem(tmp_path, qapp):
+    controller = make_controller(tmp_path)
+    errors: list[str] = []
+    controller.errorOccurred.connect(errors.append)
+    assert controller.start_drum_separation() is False
+    assert errors and "鼓轨" in errors[0]
+    controller.shutdown()

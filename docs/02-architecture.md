@@ -604,3 +604,5 @@ flowchart LR
 | O-3 | 项目库视图与封面 | 视需求 Q-1 |
 | O-4 | 每轨 pan/立体声宽度（数据模型已预留扩展点） | v0.3 |
 | O-5 | 中英双语 UI | 视需求 Q-4 |
+
+- `schema.py` v2 新增 `StemNode.parent_stem`：子节点可只替换父节点的一条 stem（DrumSep 只替换 drums），其余兄弟轨继续参与混音；被替换的 stem 在混音层表现为"组"，其增益/静音/独奏向下作用（FR-308）。

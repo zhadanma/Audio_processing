@@ -1,9 +1,13 @@
-"""轨道面板：每轨一行，含静音/独奏开关与音量滑块（FR-302/303/308）。
+"""轨道面板：叶子轨与组行（M/S/增益），FR-302/303/308。
 
 面板只负责"用户想改成什么"，生效与持久化由控制器完成；
 数值回填时屏蔽信号，避免拖动滑块时被自己的刷新打断。
+组行表示被细分替换掉的那条父轨（如 drums），它的增益是子轨的乘子、
+静音/独奏向下作用。
 """
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -15,21 +19,38 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.mix_params import ResolvedMix, ResolvedTrack
-
 STEM_LABELS = {
     "vocals": "人声", "drums": "鼓", "bass": "贝斯",
     "guitar": "吉他", "piano": "钢琴", "other": "其他",
-    "kick": "底鼓", "snare": "军鼓", "toms": "嗵鼓", "hh": "踩镲",
-    "ride": "吊镲", "crash": "强音镲",
+    "kick": "底鼓", "snare": "军鼓", "toms": "嗵鼓", "cymbals": "镲片",
 }
 GAIN_MIN_DB = -60.0
 GAIN_MAX_DB = 12.0
+
+# 轨道显示顺序：鼓组细分出的子轨紧跟在 drums 组后面
+STEM_ORDER = {
+    "vocals": 0.0, "drums": 1.0,
+    "kick": 1.1, "snare": 1.2, "toms": 1.3, "cymbals": 1.4,
+    "bass": 2.0, "guitar": 3.0, "piano": 4.0, "other": 5.0,
+}
 
 
 def label_for(key: str) -> str:
     stem = key.split(":", 1)[-1]
     return STEM_LABELS.get(stem, stem)
+
+
+@dataclass(frozen=True)
+class RowSpec:
+    """一行轨道控件需要的最小信息。"""
+
+    key: str
+    label: str
+    gain_db: float = 0.0
+    muted: bool = False
+    soloed: bool = False
+    depth: int = 0
+    is_group: bool = False
 
 
 class TrackRow(QWidget):
@@ -38,24 +59,29 @@ class TrackRow(QWidget):
     changed = Signal(float, bool, bool)      # (gain_db, muted, soloed)
     selected = Signal(str)
 
-    def __init__(self, key: str, label: str, gain_db: float,
-                 muted: bool, soloed: bool, parent: QWidget | None = None) -> None:
+    def __init__(self, spec: RowSpec, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.key = key
-        self._gain_db = gain_db
-        self._muted = muted
-        self._soloed = soloed
+        self.key = spec.key
+        self._gain_db = spec.gain_db
+        self._muted = spec.muted
+        self._soloed = spec.soloed
+        self.is_group = spec.is_group
         self.setObjectName("trackRow")
         self.set_selected(False)
 
-        self.name = QLabel(label)
+        self.name = QLabel(("▾ " if spec.is_group else "") + spec.label)
         self.name.setFixedWidth(88)
+        if spec.is_group:
+            font = self.name.font()
+            font.setBold(True)
+            self.name.setFont(font)
+        self.name.setToolTip(spec.key)
 
         self.mute_btn = QPushButton("M")
         self.mute_btn.setCheckable(True)
         self.mute_btn.setFixedWidth(26)
-        self.mute_btn.setToolTip("静音")
-        self.mute_btn.setChecked(muted)
+        self.mute_btn.setToolTip("静音" + ("（整组）" if spec.is_group else ""))
+        self.mute_btn.setChecked(spec.muted)
         self.mute_btn.setStyleSheet(
             "QPushButton { padding: 0; } "
             "QPushButton:checked { background: #e5484d; color: white; border: none; }")
@@ -64,8 +90,8 @@ class TrackRow(QWidget):
         self.solo_btn = QPushButton("S")
         self.solo_btn.setCheckable(True)
         self.solo_btn.setFixedWidth(26)
-        self.solo_btn.setToolTip("独奏")
-        self.solo_btn.setChecked(soloed)
+        self.solo_btn.setToolTip("独奏" + ("（整组）" if spec.is_group else ""))
+        self.solo_btn.setChecked(spec.soloed)
         self.solo_btn.setStyleSheet(
             "QPushButton { padding: 0; } "
             "QPushButton:checked { background: #d9a536; color: black; border: none; }")
@@ -73,17 +99,17 @@ class TrackRow(QWidget):
 
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(int(GAIN_MIN_DB * 10), int(GAIN_MAX_DB * 10))
-        self.slider.setValue(int(round(gain_db * 10)))
-        self.slider.setMinimumWidth(90)
+        self.slider.setValue(int(round(spec.gain_db * 10)))
+        self.slider.setMinimumWidth(80)
         self.slider.valueChanged.connect(self._on_gain)
 
-        self.value_label = QLabel(self._fmt(gain_db))
+        self.value_label = QLabel(self._fmt(spec.gain_db))
         self.value_label.setFixedWidth(44)
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight
                                       | Qt.AlignmentFlag.AlignVCenter)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 1, 6, 1)
+        layout.setContentsMargins(6 + 14 * spec.depth, 1, 6, 1)
         layout.setSpacing(4)
         layout.addWidget(self.name)
         layout.addWidget(self.mute_btn)
@@ -172,36 +198,33 @@ class TrackPanel(QWidget):
         layout.addWidget(self.header)
         layout.addWidget(self.list_widget, 1)
         layout.addWidget(self.empty_label)
-        self.setMinimumWidth(300)
+        self.setMinimumWidth(320)
 
     # ---------- 数据 ----------
-    def set_mix(self, resolved: ResolvedMix) -> None:
+    def set_rows(self, specs: list[RowSpec]) -> None:
         """按解析结果重建/更新行。键集合不变时只回填数值。"""
-        tracks = resolved.tracks
-        self.empty_label.setVisible(not tracks)
-        self.list_widget.setVisible(bool(tracks))
-        keys = [t.key for t in tracks]
+        self.empty_label.setVisible(not specs)
+        self.list_widget.setVisible(bool(specs))
+        keys = [s.key for s in specs]
         if keys == list(self.rows.keys()):
-            for track in tracks:
-                self.rows[track.key].set_state(track.gain_db, track.muted,
-                                               track.soloed)
+            for spec in specs:
+                self.rows[spec.key].set_state(spec.gain_db, spec.muted, spec.soloed)
             return
 
         self._clear()
-        for track in tracks:
-            self._add_row(track)
+        for spec in specs:
+            self._add_row(spec)
 
-    def _add_row(self, track: ResolvedTrack) -> None:
-        row = TrackRow(track.key, label_for(track.key), track.gain_db,
-                       track.muted, track.soloed, self)
+    def _add_row(self, spec: RowSpec) -> None:
+        row = TrackRow(spec, self)
         row.changed.connect(
-            lambda gain, muted, soloed, k=track.key:
+            lambda gain, muted, soloed, k=spec.key:
             self.trackChanged.emit(k, gain, muted, soloed))
         row.selected.connect(self._on_row_selected)
-        self.rows[track.key] = row
+        self.rows[spec.key] = row
         self.list_layout.insertWidget(self.list_layout.count() - 1, row)
         if self.current_key is None:
-            self._on_row_selected(track.key)
+            self._on_row_selected(spec.key)
 
     def _on_row_selected(self, key: str) -> None:
         self.current_key = key
@@ -223,8 +246,3 @@ class TrackPanel(QWidget):
             row.deleteLater()
         self.rows.clear()
         self.current_key = None
-
-    def update_state(self, key: str, gain_db: float, muted: bool, soloed: bool) -> None:
-        row = self.rows.get(key)
-        if row is not None:
-            row.set_state(gain_db, muted, soloed)

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def now_iso() -> str:
@@ -36,7 +36,10 @@ class SourceInfo(BaseModel):
 
 
 class StemNode(BaseModel):
-    """一层分离结果。children 以父 stem key 为键。
+    """一层分离结果。children 以子节点 key 为键。
+
+    `parent_stem`：该层只替换父节点的**某一条** stem（如 DrumSep 只替换 drums），
+    为空表示替换整个父节点。只有被替换的那条父轨让位，其余兄弟轨照常参与混音。
 
     `peak_scale`：落盘时对整组 stem 施加的统一衰减系数（避免峰值 >1 时削波）。
     播放与导出必须乘 1/peak_scale 还原原始相对电平。
@@ -44,6 +47,7 @@ class StemNode(BaseModel):
 
     model_id: str
     parent: str | None = None
+    parent_stem: str | None = None
     created_at: str = Field(default_factory=now_iso)
     files: dict[str, str] = Field(default_factory=dict)      # stem_key -> 相对路径
     children: dict[str, "StemNode"] = Field(default_factory=dict)

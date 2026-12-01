@@ -22,6 +22,7 @@ from app.export.job import ExportJob
 from app.io.importer import import_audio
 from app.project.project_store import ProjectError, ProjectStore
 from app.project.schema import MixState, Project, SourceInfo, StemNode
+from app.separation.adapters.drumsep import DrumSepAdapter
 from app.separation.adapters.roformer6 import RoFormer6Adapter
 from app.separation.job import SeparationJob
 from app.settings import Settings, SettingsStore
@@ -59,11 +60,16 @@ class AppController(QObject):
 
         self.project: Project | None = None
         self.project_store: ProjectStore | None = None
+        models_dir = (self.settings.models_path(store.app_dir)
+                      if self.settings.models_dir else None)
         self.adapter = RoFormer6Adapter(
-            project_root=self.root,
-            models_dir=self.settings.models_path(store.app_dir) if self.settings.models_dir else None,
-        )
+            project_root=self.root, models_dir=models_dir,
+            device=self.settings.device)
+        self.drum_adapter = DrumSepAdapter(
+            project_root=self.root, models_dir=models_dir,
+            device=self.settings.device)
         self.job: SeparationJob | None = None
+        self._job_kind: str = ""
         self.export_job: ExportJob | None = None
         self._resolved: ResolvedMix | None = None
 
@@ -127,35 +133,70 @@ class AppController(QObject):
 
     # ---------- 分离 ----------
     def start_separation(self) -> bool:
+        """一级分离：6 轨 BS-RoFormer。"""
+        if self.project is None or self.project_store is None:
+            self.errorOccurred.emit("请先导入一首歌曲，再进行分离。")
+            return False
+        input_wav = self.project_store.dir / "original" / "normalized.wav"
+        out_dir = self.project_store.dir / "stems" / self.adapter.model_id
+        return self._start_job(self.adapter, input_wav, out_dir, "full")
+
+    def expandable_drum_parent(self) -> str | None:
+        """返回还能做鼓组细分的父节点 key（没有则 None）。"""
+        if self.project is None:
+            return None
+        for key, node in self.project.stems.items():
+            if "drums" not in node.files:
+                continue
+            if self._drum_child_key(key) in node.children:
+                continue          # 已经细分过
+            return key
+        return None
+
+    def start_drum_separation(self) -> bool:
+        """二级细分：把 drums 轨拆成 kick/snare/toms/cymbals。"""
+        parent_key = self.expandable_drum_parent()
+        if self.project is None or self.project_store is None or parent_key is None:
+            self.errorOccurred.emit("当前项目没有可细分的鼓轨（或已经细分过）。")
+            return False
+        node = self.project.stems[parent_key]
+        input_wav = self.project_store.dir / node.files["drums"]
+        out_dir = self.project_store.dir / "stems" / self.drum_adapter.model_id
+        return self._start_job(self.drum_adapter, input_wav, out_dir, "drums", parent_key)
+
+    def _start_job(self, adapter, input_wav: Path, out_dir: Path, kind: str,
+                   parent_key: str | None = None) -> bool:
         if self.project is None or self.project_store is None:
             self.errorOccurred.emit("请先导入一首歌曲，再进行分离。")
             return False
         if self._is_busy():
             self.errorOccurred.emit("已有任务在进行中。")
             return False
+        if not Path(input_wav).exists():
+            self.errorOccurred.emit("找不到待分离的音频，请重新导入或先做一级分离。")
+            return False
         self.pause()
 
-        input_wav = self.project_store.dir / "original" / "normalized.wav"
-        if not input_wav.exists():
-            self.errorOccurred.emit("找不到归一化音频，请重新导入。")
-            return False
-
-        model_id = self.adapter.model_id
-        out_dir = self.project_store.dir / "stems" / model_id
-
-        self.job = SeparationJob(self.adapter, input_wav, out_dir, parent=self)
+        self.job = SeparationJob(adapter, Path(input_wav), Path(out_dir), parent=self)
+        self._job_kind = kind
         # 显式队列连接：工作线程 emit，槽在 UI 线程执行（否则 lambda 会在工作线程里跑，
         # 直接操作 UI 或调用事件循环退出都不安全）
         queued = Qt.ConnectionType.QueuedConnection
         self.job.signals.progress.connect(self.progressChanged, queued)
-        self.job.signals.finished.connect(
-            lambda paths: self._on_separated(paths, out_dir), queued)
+        if kind == "drums":
+            self.job.signals.finished.connect(
+                lambda paths: self._on_drums_separated(paths, Path(out_dir), parent_key),
+                queued)
+        else:
+            self.job.signals.finished.connect(
+                lambda paths: self._on_separated(paths, Path(out_dir)), queued)
         self.job.signals.failed.connect(self._on_job_failed, queued)
         self.job.signals.cancelled.connect(self._on_job_cancelled, queued)
-        log.info("start_separation: input=%s out=%s", input_wav, out_dir)
+        log.info("start_job(%s): input=%s out=%s", kind, input_wav, out_dir)
 
         self.busyChanged.emit(True)
-        self.statusChanged.emit("开始分离（6 轨 BS-RoFormer）…")
+        self.statusChanged.emit(
+            "开始鼓组细分（DrumSep）…" if kind == "drums" else "开始分离（6 轨 BS-RoFormer）…")
         self.job.start()
         return True
 
@@ -163,6 +204,9 @@ class AppController(QObject):
         if self.job is not None and self.job.isRunning():
             self.job.cancel()
             self.statusChanged.emit("正在取消…")
+
+    def _drum_child_key(self, parent_key: str) -> str:
+        return f"{parent_key}__{self.drum_adapter.model_id}"
 
     def _on_separated(self, paths: dict[str, Path], out_dir: Path) -> None:
         assert self.project_store is not None and self.project is not None
@@ -182,6 +226,30 @@ class AppController(QObject):
         self.separationFinished.emit(paths)
         self._refresh_mix(reload_engine=True)
         self.statusChanged.emit(f"分离完成：{len(paths)} 轨已写入项目")
+
+    def _on_drums_separated(self, paths: dict[str, Path], out_dir: Path,
+                            parent_key: str | None) -> None:
+        assert self.project_store is not None and self.project is not None
+        if parent_key is None or parent_key not in self.project.stems:
+            self._on_job_failed("鼓组细分完成，但找不到父节点，结果未入库。")
+            return
+        parent = self.project.stems[parent_key]
+        child_key = self._drum_child_key(parent_key)
+        parent.children[child_key] = StemNode(
+            model_id=self.drum_adapter.model_id,
+            parent=parent_key,
+            parent_stem="drums",           # 只替换父轨的 drums，其余 5 轨不动
+            files={k: self.project_store.rel(p) for k, p in paths.items()},
+            peak_scale=float(getattr(self.drum_adapter, "last_scale", 1.0)),
+        )
+        try:
+            self.project_store.save(self.project)
+        except ProjectError as exc:
+            self.errorOccurred.emit(f"细分完成但项目保存失败：{exc}")
+        self.busyChanged.emit(False)
+        self.separationFinished.emit(paths)
+        self._refresh_mix(reload_engine=True)
+        self.statusChanged.emit(f"鼓组细分完成：{len(paths)} 轨（drums 已变组）")
 
     def _on_job_failed(self, message: str) -> None:
         self.busyChanged.emit(False)
@@ -357,6 +425,8 @@ class AppController(QObject):
     def apply_settings(self, settings: Settings) -> None:
         old_device = self.settings.output_device
         self.settings = settings
+        self.adapter.device = settings.device
+        self.drum_adapter.device = settings.device
         self._save_settings()
         if settings.output_device != old_device:
             self._rebuild_engine()

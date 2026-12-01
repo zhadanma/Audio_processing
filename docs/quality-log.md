@@ -350,3 +350,34 @@ M0 期间在 C 盘堆积了 12.06 GB 中间产物，已全部删除：
 - PyInstaller 打包 spike（M1 任务 10，风险 R-2）
 - 3 首不同风格歌曲的人工验收
 - 单轨导出（FR-503）、波形缓存到项目（FR-404）、循环区间（FR-306）
+
+## 2026-12-01 M2 鼓组细分（DrumSep 接入轨道树）
+
+**实现**
+
+- `adapters/msst.py`：把一级/二级分离的共同流程（子进程、tqdm 进度、取消、FLAC 原子落盘）抽成 `MSSTAdapter` 基类；`roformer6.py` 与新增的 `drumsep.py` 只声明模型身份与路径。
+- `schema.py` 升级到 v2：`StemNode.parent_stem` 表示"只替换父节点的一条 stem"。DrumSep 的结果因此只顶掉 `drums`，人声/贝斯/吉他/钢琴/其他 5 轨不受影响（旧的整节点替换语义仍保留）。
+- `mix_params`：被替换的 stem 变成**组**（如 `bs_roformer_sw6:drums`），组增益/静音/独奏按 §3.3.2 向下作用于子轨；兄弟轨不受影响。
+- 控制器新增 `start_drum_separation()` / `expandable_drum_parent()`；UI 增加「鼓组细分」动作与组行（缩进、加粗、带 ▾），波形只剩 9 条叶子轨且顺序与面板一致。
+
+**关键配置**
+
+DrumSep 的 `config_drumsep.yaml` 默认 `inference.batch_size: 8`、`training.segment: 40`，即单次前向 320 s 音频。8 GB 卡上会让显存打满并触发分页颠簸。适配器在启动前自动生成配置副本把 `batch_size` 降到 1（其余字段原样保留），这是产品默认值。
+
+**实测（同一首 90 s 片段）**
+
+| 项 | 结果 |
+|---|---|
+| 鼓组细分耗时 | 44.3 s（含模型加载；M0 整首 340 s 的鼓轨为 57.2 s） |
+| 输出 | kick / snare / toms / cymbals 四轨 FLAC，peak_scale 1.000（未触发衰减） |
+| 混音树 | 10 行 = 人声 + 鼓（组）+ 4 子轨 + 贝斯/吉他/钢琴/其他；`drums` 叶子轨消失 |
+| 波形 | 9 条叶子轨，顺序与面板一致 |
+
+**听感提示**：DrumSep 只有 4 轨（kick/snare/toms/cymbals），与需求 FR-204 的 6 轨（含 hh/ride/crash）不符——这是模型能力上限，已在 M0-3 记录。镲片轨把踩镲与吊镲混在一起。
+
+**测试**
+
+- 新增 `tests/test_adapters.py`（路径、命令行、batch 变体、就绪检查）
+- `tests/test_mix_params.py` 增加 parent_stem 语义与"组规则只作用于被替换的 stem"
+- `tests/test_controller.py` 增加细分后子节点入库、重开项目仍存在
+- 全量 93 个单测通过

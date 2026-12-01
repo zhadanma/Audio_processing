@@ -104,7 +104,10 @@ def _mix_of(mix: MixState, key: str) -> TrackMix:
 def collect_specs(project: Project, project_dir: Path) -> list[TrackSpec]:
     """展开项目树，按 DFS 顺序返回全部叶子轨。
 
-    有 children 的节点视为组，其 files 不参与混音（子轨替换父轨，FR-308）。
+    - 子节点带 `parent_stem` 时只替换父节点的这一条 stem（如 DrumSep 替换 drums），
+      其余兄弟轨照常参与混音；被替换的那条 stem 变成"组"，其增益/静音/独奏
+      经由 `ancestors` 作用于子轨（FR-308）。
+    - 子节点不带 `parent_stem` 时替换整个父节点（父节点降级为组头）。
     """
     specs: list[TrackSpec] = []
     seen: set[str] = set()
@@ -114,11 +117,13 @@ def collect_specs(project: Project, project_dir: Path) -> list[TrackSpec]:
         if node_key in seen:          # 防御重复键/自引用的坏项目文件
             return
         seen.add(node_key)
-        if node.children:
-            for child_key, child in node.children.items():
-                walk(child_key, child, ancestors + (node_key,))
-            return
+        replaced = {child.parent_stem for child in node.children.values()
+                    if child.parent_stem}
+        if any(child.parent_stem is None for child in node.children.values()):
+            replaced = set(node.files)      # 整节点替换：父轨全部让位
         for stem_key, rel in node.files.items():
+            if stem_key in replaced:
+                continue
             specs.append(TrackSpec(
                 key=leaf_key(node_key, stem_key),
                 node_key=node_key,
@@ -128,6 +133,12 @@ def collect_specs(project: Project, project_dir: Path) -> list[TrackSpec]:
                 peak_scale=float(node.peak_scale or 1.0),
                 ancestors=ancestors,
             ))
+        for child_key, child in node.children.items():
+            if child.parent_stem:
+                child_ancestors = ancestors + (leaf_key(node_key, child.parent_stem),)
+            else:
+                child_ancestors = ancestors + (node_key,)
+            walk(child_key, child, child_ancestors)
 
     for node_key, node in project.stems.items():
         walk(node_key, node, ())

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from app.project.project_store import ProjectError, ProjectStore, safe_dir_name
-from app.project.schema import SourceInfo, StemNode, TrackMix
+from app.project.schema import SCHEMA_VERSION, SourceInfo, StemNode, TrackMix
 
 
 def make_source() -> SourceInfo:
@@ -81,7 +81,7 @@ def test_relative_paths_stay_inside_project(tmp_path):
 def test_project_json_is_valid_json(tmp_path):
     store, project = ProjectStore.create(tmp_path, "Song", make_source())
     data = json.loads(store.path.read_text(encoding="utf-8"))
-    assert data["version"] == 1
+    assert data["version"] == SCHEMA_VERSION
     assert data["source"]["sample_rate"] == 44100
 
 

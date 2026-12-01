@@ -138,3 +138,46 @@ def test_update_track_mix_clamps_and_keeps_other_fields(tmp_path):
 def test_project_without_stems_resolves_empty(tmp_path):
     mix = resolve_mix(make_project(), tmp_path)
     assert mix.tracks == () and mix.any_solo is False
+
+def test_stem_expansion_replaces_only_that_stem(tmp_path):
+    """DrumSep 只替换 drums，其余 5 轨原样参与混音（parent_stem 语义）。"""
+    child_key = f"{NODE}__drumsep_htdemucs"
+    child = StemNode(model_id="drumsep_htdemucs", parent=NODE, parent_stem="drums",
+                     files={"kick": "stems/kick.flac", "snare": "stems/snare.flac"})
+    parent = StemNode(model_id=NODE, parent_stem=None,
+                      files={k: f"stems/{k}.flac" for k in ("vocals", "drums", "bass")},
+                      children={child_key: child})
+    specs = collect_specs(make_project({NODE: parent}), tmp_path)
+    keys = [s.key for s in specs]
+
+    assert leaf_key(NODE, "drums") not in keys
+    assert leaf_key(NODE, "vocals") in keys and leaf_key(NODE, "bass") in keys
+    kick = next(s for s in specs if s.key.endswith(":kick"))
+    assert kick.ancestors == (leaf_key(NODE, "drums"),)
+
+
+def test_group_rules_apply_only_to_expanded_stem(tmp_path):
+    child_key = f"{NODE}__drumsep_htdemucs"
+    child = StemNode(model_id="drumsep_htdemucs", parent=NODE, parent_stem="drums",
+                     files={"kick": "stems/kick.flac", "snare": "stems/snare.flac"})
+    parent = StemNode(model_id=NODE,
+                      files={k: f"stems/{k}.flac" for k in ("vocals", "drums", "bass")},
+                      children={child_key: child})
+    project = make_project({NODE: parent})
+    drums_group = leaf_key(NODE, "drums")
+    project.mix.tracks[drums_group] = TrackMix(gain_db=-6.0)
+
+    mix = resolve_mix(project, tmp_path)
+    kick = next(t for t in mix.tracks if t.key.endswith(":kick"))
+    vocals = mix.track(leaf_key(NODE, "vocals"))
+    assert kick.gain_db == pytest.approx(-6.0)      # 组增益作用于子轨
+    assert vocals.gain_db == pytest.approx(0.0)     # 兄弟轨不受影响
+
+    project.mix.tracks[drums_group] = TrackMix(muted=True)
+    mix = resolve_mix(project, tmp_path)
+    assert not any(t.key.endswith((":kick", ":snare")) for t in mix.audible_tracks)
+    assert mix.track(leaf_key(NODE, "vocals")).audible
+
+    project.mix.tracks[drums_group] = TrackMix(soloed=True)
+    mix = resolve_mix(project, tmp_path)
+    assert {t.spec.stem_key for t in mix.audible_tracks} == {"kick", "snare"}
