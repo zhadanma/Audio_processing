@@ -126,3 +126,43 @@
 | B. 吉他/钢琴改级联专用模型 | 先出 4 轨，再在"其他"轨上跑 guitar / piano 专用权重 | 高：专用模型比 6 源通用模型准得多 | 权重可获得性仍是 R-3 风险，需先找到稳定源并本地归档校验和 |
 | C. 产品预期管理 | 默认"4 轨高质量"，"6 轨（吉他/钢琴）"标注实验性并默认折叠 | 中：用户预期与能力对齐 | 几乎零成本，需改 UI 与需求 §2.3 措辞 |
 | D. 多模型集成平均 | 多个模型/TTA 加权平均 | 低：约 +0.3~0.5 dB SDR | 耗时成倍，优先级最低 |
+
+---
+
+### 2026-12-01 · BS-RoFormer 权重验证（方案 A 的实测，结论：不采纳）
+
+**动机**：上文结论为"参数已探底、需换模型"。按方案 A 引入 RoFormer 系权重验证。
+
+**权重**：HuggingFace [Acapellas/UVR-models-Instrumental](https://huggingface.co/Acapellas/UVR-models-Instrumental) → `model_bs_roformer_ep_317_sdr_12.9755`，609.7 MB。
+
+- 本地路径 `.scratch/tools/roformer/bs_roformer_ep317/`（不入库）
+- SHA256 校验通过：`5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa`
+- 依赖补充：`beartype`、`rotary_embedding_torch`（bs_roformer 架构需要）
+
+**⚠️ 重要更正**：该权重实际是 **2 轨模型（Vocals / Instrumental）**，`instruments: [Vocals, Instrumental]`；SDR 12.9755 指**人声分离**指标，不是 4 轨总和。此前"换 4 轨 RoFormer 可跳档"的预期在这个源上不成立——该仓库内其余权重（Mel-Band RoFormer、MDX23C-8KFFT）同样是 Inst/Voc 2 轨，另有 Karaoke 与 DrumSep 专用权重。
+
+**实测**（90 s 片段，RTX 4060 Laptop 8 GB，CUDA）
+
+| 项 | 数值 |
+|---|---|
+| 单次推理耗时 | 54.9 s（约为 htdemucs_6s 30 s 的 1.8 倍） |
+| 人声轨与 htdemucs 人声的相关性 | 0.964（两者高度一致，无质量跳档） |
+| 伴奏中人声残留（150–3500 Hz 与 RoFormer 人声的相关） | htdemucs 0.178 / RoFormer 0.186 → **无实质差别** |
+
+**级联实验**：RoFormer 出 Instrumental → 再跑 htdemucs_6s 拆 6 轨（对比直接 6 轨）
+
+| 指标 | 直接 6 轨 | 级联 | 判定 |
+|---|---|---|---|
+| guitar 有内容帧增益 / 对比度 | -15.4 / 1.2 dB | -17.1 / 0.7 dB | 略差 |
+| piano 有内容帧增益 / 对比度 | -28.5 / -12.4 dB | -21.4 / -8.1 dB | 内容 +7 dB，改善 |
+| other 对比度 | -6.0 dB | -5.4 dB | 略好 |
+| 吉他↔钢琴互串相关 | 0.290 | 0.375 | **变差** |
+
+**结论**：级联把此前"近乎空轨"的钢琴内容找回约 7 dB，但吉他↔钢琴的互相串音反而升高，人声/伴奏质量与现有流程持平，代价是 1.8 倍耗时。**对该素材没有净收益，不采纳为默认流水线**；权重与路径保留，作为可选实验分支（`--model_type bs_roformer`）。
+
+**A/B 试听**（15 s，30–45 s 区间）：`.scratch/m0/exp/ab2/`（base_* / cascade_* / roformer_instrumental）。
+
+**修正后的判断**：吉他/钢琴的瓶颈是**缺少专用模型**，既不是推理参数，也不是 2 轨 RoFormer 能解决的。下一步二选一：
+
+1. 继续找专用权重（UVR / audio-separator 生态），并解决 R-3（权重下架、校验和、本地归档）；
+2. 接受现状，按需求 §2.3 把 6 轨定位为实验性，默认交付 4 轨，先进 M1。
