@@ -26,6 +26,7 @@ from app.project.schema import MixState, Project, SourceInfo, StemNode
 from app.separation.adapters.drumsep import DrumSepAdapter
 from app.separation.adapters.roformer6 import RoFormer6Adapter
 from app.separation.job import SeparationJob
+from app.separation.models import ModelStatus, build_registry, inspect
 from app.settings import Settings, SettingsStore
 
 log = logging.getLogger("app.controller")
@@ -443,6 +444,11 @@ class AppController(QObject):
             if (path / "project.json").exists():
                 out.append(path)
         return out
+
+    # ---------- 模型状态（FR-207 / FR-702） ----------
+    def model_report(self) -> list[ModelStatus]:
+        registry = build_registry(self.root, self.adapter.models_dir)
+        return [inspect(spec) for spec in registry]
 
     # ---------- 磁盘占用（FR-604） ----------
     def usage_report(self) -> list[UsageItem]:

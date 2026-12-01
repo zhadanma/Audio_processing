@@ -139,8 +139,8 @@ python -c "import torch,demucs,sounddevice,PySide6,pyqtgraph; print(torch.__vers
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 1 | DrumSep 接入 + 轨道树组行 + 子轨替换父轨（FR-204/308） | 🟡 DrumSep 已完成（4 轨）；Karaoke 未验证 |
-| 2 | 模型管理 UI | ⬜ |
+| 1 | DrumSep 接入 + 轨道树组行 + 子轨替换父轨（FR-204/308） | ✅ DrumSep 4 轨；Karaoke（FR-205）按用户决定不做 |
+| 2 | 模型管理 UI（FR-207 离线形态） | ✅ 状态列表 + SHA256 校验 + 打开目录 |
 | 3 | 混音自动保存、最近项目、缓存占用（FR-602/604） | ✅ |
 | 4 | 快捷键、主音量、输出设备选择（FR-305/701） | ✅ |
 | 5 | 单轨/选中轨导出（FR-503） | ✅（含默认导出目录 FR-505） |

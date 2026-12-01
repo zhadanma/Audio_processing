@@ -35,6 +35,7 @@ from app.settings import Settings
 from app.ui.export_dialog import ExportDialog
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.track_panel import STEM_ORDER, RowSpec, TrackPanel, label_for
+from app.ui.models_dialog import ModelsDialog
 from app.ui.usage_dialog import UsageDialog
 from app.ui.waveform import PeakLoader, WaveformView
 
@@ -259,6 +260,10 @@ class MainWindow(QMainWindow):
         self.act_settings = QAction("设置(&P)…", self)
         self.act_settings.triggered.connect(self._on_settings)
 
+        self.act_models = QAction("模型状态(&M)…", self)
+        self.act_models.setToolTip("查看分离模型是否就绪、所在目录，并校验完整性")
+        self.act_models.triggered.connect(self._on_models)
+
         self.act_usage = QAction("磁盘占用(&U)…", self)
         self.act_usage.setToolTip("查看各级分离结果占用的空间，可删除某一级")
         self.act_usage.triggered.connect(self._on_usage)
@@ -360,6 +365,7 @@ class MainWindow(QMainWindow):
         m_view.addAction(self.act_zoom_fit)
 
         m_settings = mb.addMenu("设置(&S)")
+        m_settings.addAction(self.act_models)
         m_settings.addAction(self.act_settings)
 
         m_help = mb.addMenu("帮助(&H)")
@@ -509,6 +515,14 @@ class MainWindow(QMainWindow):
         self.waveform.set_follow(new_settings.follow_playhead)
         if self.controller is not None:
             self.controller.apply_settings(new_settings)
+
+    def _on_models(self) -> None:
+        if self.controller is None:
+            self.statusBar().showMessage("应用尚未就绪")
+            return
+        dialog = ModelsDialog(self.controller.model_report(),
+                              self.controller.adapter.models_dir, self)
+        dialog.exec()
 
     def _on_usage(self) -> None:
         if self.controller is None or self.controller.project_store is None:
