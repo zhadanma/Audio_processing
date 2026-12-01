@@ -47,6 +47,8 @@ target-version = "py312"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 临时目录固定在 .scratch 下，避免 pytest 在项目根生成 pytest-of-* 目录
+addopts = "--basetemp=.scratch/pytest-tmp"
 markers = [
     "gpu: 需要 GPU / 真实模型权重的冒烟测试（默认跳过）",
 ]

@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+﻿#!/usr/bin/env python
 """M0 验证脚本：环境报告 + MSST(htdemucs_6s) 分离耗时/显存 + 可选 DrumSep 二级验证。
 
 用法:
@@ -21,27 +21,28 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = ROOT / ".scratch" / "m0"
-MSST_DIR = ROOT / ".scratch" / "tools" / "msst"
+MODELS_DIR = ROOT / "models"
+MSST_DIR = ROOT / "vendor" / "msst"
 
 HTDEMUCS_6S = {
     "name": "htdemucs_6s",
     "model_type": "htdemucs",
     "config": MSST_DIR / "configs" / "config_htdemucs_6stems.yaml",
-    "weights": ROOT / ".scratch" / "tools" / "demucs_6s.th",
+    "weights": MODELS_DIR / "htdemucs_6s.th",
 }
 DRUMSEP = {
     "name": "drumsep_htdemucs",
     "model_type": "htdemucs",
     "config": MSST_DIR / "configs" / "config_drumsep.yaml",
-    "weights": ROOT / ".scratch" / "tools" / "drumsep" / "model_drumsep_htdemucs.th",
+    "weights": MODELS_DIR / "drumsep" / "model_drumsep_htdemucs.th",
 }
 # 2 轨（Vocals / Instrumental）BS-RoFormer，用于级联的第一级：
 # 先用它拿到干净人声与伴奏，再让 htdemucs_6s 只在伴奏上拆 5 轨。
 ROFORMER = {
     "name": "bs_roformer_ep317",
     "model_type": "bs_roformer",
-    "config": ROOT / ".scratch" / "tools" / "roformer" / "bs_roformer_ep317" / "config.yaml",
-    "weights": ROOT / ".scratch" / "tools" / "roformer" / "bs_roformer_ep317" / "model.ckpt",
+    "config": MODELS_DIR / "roformer" / "bs_roformer_ep317" / "config.yaml",
+    "weights": MODELS_DIR / "roformer" / "bs_roformer_ep317" / "model.ckpt",
     "extract_instrumental": True,
 }
 # 6 轨 BS-RoFormer（bass/drums/other/vocals/guitar/piano）。
@@ -50,8 +51,8 @@ ROFORMER = {
 ROFORMER6 = {
     "name": "bs_roformer_sw6",
     "model_type": "bs_roformer",
-    "config": ROOT / ".scratch" / "tools" / "roformer" / "sw6" / "config.yaml",
-    "weights": ROOT / ".scratch" / "tools" / "roformer" / "sw6" / "model.ckpt",
+    "config": MODELS_DIR / "roformer" / "sw6" / "config.yaml",
+    "weights": MODELS_DIR / "roformer" / "sw6" / "model.ckpt",
 }
 
 

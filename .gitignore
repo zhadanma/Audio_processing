@@ -6,6 +6,11 @@
 # 体积达数百 MB ~ 数 GB，且 .scratch/tools/msst 内含独立 .git，绝不能入库
 .scratch/
 
+# ---- 项目内置运行时与随包资源（体积大，不入库；构建方式见 docs/05-runtime.md）----
+runtime/
+models/
+vendor/msst/
+
 # ---- Python ----
 __pycache__/
 *.py[cod]
@@ -47,6 +52,12 @@ exports/
 cache/
 *.bak
 *.log
+
+# ---- 测试/工具临时目录 ----
+pytest-of-*/
+.pytest_tmp/
+tmp[0-9a-z_]*/
+pip-*/
 
 # ---- 编辑器 / 系统 ----
 .vscode/

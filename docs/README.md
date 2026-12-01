@@ -1,4 +1,4 @@
-# 开发文档索引
+﻿# 开发文档索引
 
 音乐分轨处理桌面应用：导入歌曲 → AI 分离乐器分轨 → 逐轨调节音量/静音/独奏 → 重新导出混音。全部本地离线运行。
 
@@ -12,6 +12,7 @@
 | [04 M0 结论报告](04-m0-report.md) | 环境、模型选型、性能基线、质量结论、遗留问题 | **M0 已关闭** |
 | [quality-log](quality-log.md) | 模型版本、耗时、显存、听感与技术结论的追加记录 | 持续更新 |
 | [model-manifest](model-manifest.md) | 模型来源、体积、SHA256、许可状态与重新获取方式 | 持续更新 |
+| [05 内置运行时](05-runtime.md) | 项目内 Python 运行时、依赖、ffmpeg、模型与推理引擎的布局与重建 | 持续更新 |
 
 建议阅读顺序：需求 → 架构 → 开发计划 → [M0 结论](04-m0-report.md) → quality-log。
 
@@ -23,6 +24,17 @@
 - **播放**：sounddevice 实时多轨混音，逐轨增益/静音/独奏零成本生效
 - **存储**：FLAC stem 文件 + 自包含项目文件夹（`project.json`）
 - **导出**：WAV/FLAC（MP3 视 ffmpeg 可用性），播放与导出共用同一混音数学
+
+## 运行方式
+
+全部依赖与运行环境都在项目文件夹内（`runtime/`、`vendor/`、`models/`），不依赖机器上的 conda/pip：
+
+```powershell
+.\run.ps1                                  # 启动应用
+.\runtime\python\python.exe -m pytest -q    # 跑测试
+```
+
+构建/重建方式见 [内置运行时](05-runtime.md)。
 
 ## 当前状态
 
