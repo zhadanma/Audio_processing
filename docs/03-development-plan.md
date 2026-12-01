@@ -102,6 +102,23 @@ python -c "import torch,demucs,sounddevice,PySide6,pyqtgraph; print(torch.__vers
 - 播放期间调整滑块无爆音、无 underrun
 - PyInstaller 产物能启动并完成一次六轨分离
 
+**进度（2026-12-01）**
+
+| # | 任务 | 状态 |
+|---|---|---|
+| 1 | 应用骨架、设置、异常钩子 | ✅ |
+| 2 | Importer（ffmpeg 解码、44.1k/立体声/float32） | ✅ |
+| 3 | 分离适配器 + 后台任务（进度/取消/原子落盘） | ✅ 6 轨 RoFormer |
+| 4 | ProjectStore（创建/打开/保存/备份恢复） | ✅ |
+| 5 | AudioEngine（多轨加载、播放/暂停/seek、增益斜坡） | ✅ 真实声卡自检通过 |
+| 6 | MixParams + 解析器（静音/独奏/组规则） | ✅ 组规则已按树实现 |
+| 7 | 波形峰值 + 波形视图（多轨、播放头、缩放） | ✅ |
+| 8 | 轨道面板 + 传输条（M/S/滑块、快捷键） | ✅ |
+| 9 | MixdownExporter（WAV/FLAC/MP3、归一化、进度/取消） | ✅ |
+| 10 | PyInstaller 打包 spike | ⬜ 未开始 |
+
+退出标准中"三首歌人工验收"与"打包 spike"尚未完成，其余已在 90 s 片段上验证。
+
 ### M2 · v0.2（4~6 天）
 
 **目标**：完成 P1 需求：级联细分、项目体验、设置完善。

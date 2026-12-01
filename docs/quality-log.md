@@ -311,3 +311,42 @@ M0 期间在 C 盘堆积了 12.06 GB 中间产物，已全部删除：
 项目占用从 16.73 GB 降到 6.26 GB（`runtime` 4.52 + `models` 1.45 + `vendor` 0.26 + 源码）。
 
 清理后，本文档中指向 `.scratch/m0/...` 的试听素材路径已失效；**结论与客观指标保留在 [docs/m0/](m0/)**（report/metrics/频谱图）。需要复现时按 [05-runtime](05-runtime.md) 重跑 `scripts/m0_check.py`，依赖版本已冻结在 `pyproject.toml` 与 `requirements.lock.txt`（原 `m0-venv` 已不存）。`.scratch/` 是纯临时目录，已加入 `.gitignore`。
+
+## 2026-12-01 M1 混音/播放/导出链路
+
+**实现**
+
+- `app/core/mix_params.py`：项目树 → 叶子轨有效参数。增益 = 自身 × 祖组 × 1/peak_scale；静音向下继承；独奏是全局开关且静音优先（§3.3.1/§3.3.2）。组规则已按树实现，M2 接入级联细分不需要改混音数学。
+- `app/core/mixer.py`：唯一一份混音实现，播放与导出共用。所有轨从同一 `position` 读取（采样级对齐、无漂移）；增益按块**线性**过渡，满量程变化恒为 50 ms；完全静音的轨跳过读盘。
+- `app/core/audio_engine.py`：sounddevice 回调线程只做数值计算，位置由 30 Hz 定时器上报；采样率优先 44.1 kHz，设备不支持时退默认采样率并一次性重采样素材。
+- `app/core/peaks.py` + `app/ui/waveform.py`：120 桶/秒的流式 min/max 包络（340 s 歌曲约 4 万点/轨），后台线程计算，绘制用 max/min 双曲线 + FillBetween。
+- `app/core/mixdown.py` + `app/export/job.py`：渲染到临时 float WAV → 峰值衰减 → 转目标格式 → 原子替换；取消/失败清空临时文件。
+
+**实测（90 s 片段，RTX 4060 Laptop 8 GB，`scripts/e2e_smoke.py`）**
+
+| 项 | 结果 |
+|---|---|
+| 导入 | 0.2 s |
+| 6 轨分离 | 27.2 s（同基准折算整首约 72 s） |
+| 波形包络 | 6 轨，< 2 s |
+| 离线混音 2 s | RMS 0.146，峰值 0.652 |
+| 静音 5 轨后可听 | 仅 vocals |
+| 导出 WAV 24-bit | 23.8 MB，峰值 -0.4 dBFS，未触发衰减（scale 1.0） |
+| MP3 320 kbps | 单测外一次性验证通过（内置 ffmpeg） |
+
+**声卡自检（`scripts/audio_device_check.py`）**
+
+- 设备：耳机 (Realtek(R) Audio)，44.1 kHz
+- 播放 1.2 s 后位置 1.21 s（无 underrun、无报错）
+- 播放中改逐轨增益、主音量、seek 均不中断
+
+**结论**
+
+- 峰值超过 0 dBFS 时整数格式必然削顶（float 素材 1.2 → PCM_24 写回 1.0），因此"防止削波"默认开启，且**只在超限时做等比例衰减**，不改正常混音的响度。
+- 单测 74 个全绿；离屏冒烟与真实声卡自检的手工脚本都留在 `scripts/`，可重复执行。
+
+**待办**
+
+- PyInstaller 打包 spike（M1 任务 10，风险 R-2）
+- 3 首不同风格歌曲的人工验收
+- 单轨导出（FR-503）、波形缓存到项目（FR-404）、循环区间（FR-306）

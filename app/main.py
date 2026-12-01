@@ -7,11 +7,15 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import traceback
 from logging.handlers import RotatingFileHandler
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+# pyqtgraph 默认会按已安装的绑定自动选择；显式指定避免与 QtWebEngine 之类冲突
+os.environ.setdefault("PYQTGRAPH_QT_LIB", "PySide6")
+
+from PySide6.QtWidgets import QApplication, QMessageBox   # noqa: E402
 
 from app.controller import AppController
 from app.settings import SettingsStore

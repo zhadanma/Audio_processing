@@ -1,0 +1,130 @@
+"""控制器：打开项目、混音状态变更、最近项目、保存。"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import soundfile as sf
+from PySide6.QtCore import QCoreApplication
+
+from app.controller import AppController
+from app.core.mix_params import leaf_key
+from app.project.project_store import ProjectStore
+from app.project.schema import SourceInfo, StemNode, TrackMix
+from app.settings import Settings, SettingsStore
+
+NODE = "bs_roformer_sw6"
+SR = 8000
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QCoreApplication.instance() or QCoreApplication([])
+    yield app
+
+
+def make_project(root, name: str = "Song") -> ProjectStore:
+    source = SourceInfo(path="original/song.mp3", sha256="0" * 64, duration_s=1.0,
+                        sample_rate=SR, channels=2)
+    store, project = ProjectStore.create(root, name, source)
+    (store.dir / "stems").mkdir(exist_ok=True)
+    files = {}
+    for stem in ("vocals", "drums"):
+        rel = f"stems/{stem}.wav"
+        sf.write(str(store.dir / rel),
+                 np.full((SR, 2), 0.2, np.float32), SR, subtype="PCM_24")
+        files[stem] = rel
+    project.stems[NODE] = StemNode(model_id=NODE, files=files)
+    store.save(project)
+    return store
+
+
+def make_controller(tmp_path) -> AppController:
+    app_dir = tmp_path / "app"
+    store = SettingsStore(app_dir=app_dir)
+    settings = store.load()
+    (app_dir / "projects").mkdir(parents=True, exist_ok=True)
+    return AppController(store, settings)
+
+
+def test_open_project_resolves_six_like_tracks(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    assert controller.open_project(project_store.dir) is True
+
+    mix = controller.resolved_mix()
+    assert mix is not None
+    assert {t.spec.stem_key for t in mix.tracks} == {"vocals", "drums"}
+    assert all(t.audible for t in mix.tracks)
+    controller.shutdown()
+
+
+def test_set_track_mix_updates_resolution_and_project(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+
+    key = leaf_key(NODE, "drums")
+    controller.set_track_mix(key, gain_db=-6.0)
+    controller.set_track_mix(key, muted=True)
+
+    mix = controller.resolved_mix()
+    drums = mix.track(key)
+    assert drums.gain_db == pytest.approx(-6.0) and drums.audible is False
+    assert controller.project.mix.tracks[key].muted is True
+
+    controller.set_track_mix(leaf_key(NODE, "vocals"), soloed=True)
+    mix = controller.resolved_mix()
+    assert [t.spec.stem_key for t in mix.audible_tracks] == ["vocals"]
+
+    controller.save_project()
+    reloaded = ProjectStore(project_store.dir).load()
+    assert reloaded.mix.tracks[key].muted is True
+    controller.shutdown()
+
+
+def test_recent_projects_skips_missing_dirs(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects", "A")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+
+    missing = tmp_path / "projects" / "gone"
+    controller.settings.recent_projects.insert(0, str(missing))
+    recents = controller.recent_projects()
+    assert recents == [project_store.dir]
+    controller.shutdown()
+
+
+def test_import_then_mix_defaults(tmp_path, qapp):
+    """导入后混音状态为默认值，且最近项目已记录。"""
+    audio = tmp_path / "song.wav"
+    t = np.arange(SR) / SR
+    sf.write(str(audio), np.stack([0.3 * np.sin(2 * np.pi * 220 * t)] * 2, axis=1),
+             SR, subtype="PCM_24")
+    controller = make_controller(tmp_path)
+    assert controller.import_file(audio) is True
+    assert controller.project is not None
+    assert controller.project.mix.tracks == {}
+    assert controller.project_store.dir in [p for p in controller.recent_projects()]
+    assert (controller.project_store.dir / "original" / "normalized.wav").exists()
+    controller.shutdown()
+
+
+def test_master_gain_updates_settings_and_mixer(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    controller.set_master_db(-3.0)
+    assert controller.settings.master_volume_db == -3.0
+    assert controller.engine.mixer is not None
+    assert controller.engine.mixer.master_db == -3.0
+    controller.shutdown()
+
+
+def test_play_without_stems_is_rejected(tmp_path, qapp):
+    """没有音轨时按播放：报错而不是崩溃。"""
+    controller = make_controller(tmp_path)
+    errors: list[str] = []
+    controller.errorOccurred.connect(errors.append)
+    controller.play()
+    assert errors and "分离" in errors[0]
+    controller.shutdown()

@@ -171,6 +171,45 @@ Audio_processing/
 
 ---
 
+## 4.1 M1 实现现状（2026-12-01）
+
+实际落地与上面的目标结构有少量差异，以本节为准：
+
+```
+app/
+├── main.py                     # 入口（含 PYQTGRAPH_QT_LIB）
+├── controller.py               # 应用层编排：导入/分离/播放/混音/导出/设置
+├── ui/
+│   ├── main_window.py          # 主窗口 + TransportBar（暂未拆出独立文件）
+│   ├── track_panel.py          # 轨道面板（M/S/增益，按解析结果渲染叶子轨）
+│   ├── waveform.py             # PeakLoader（QThread）+ WaveformView
+│   ├── export_dialog.py        # 导出参数对话框
+│   └── settings_dialog.py      # 设置对话框（含输出设备枚举）
+├── core/                       # 纯计算层，可无 Qt 单测
+│   ├── mix_params.py           # ResolvedMix / resolve_mix / 组规则
+│   ├── stems.py                # FileStem（流式）/ ArrayStem（测试）
+│   ├── mixer.py                # Mixer：分块渲染 + 50 ms 增益斜坡
+│   ├── audio_engine.py         # sounddevice 回调播放（唯一依赖 Qt 的 core 模块）
+│   ├── peaks.py                # 流式 min/max 包络
+│   └── mixdown.py              # 导出渲染 / 格式转换 / 原子落盘
+├── export/job.py               # 导出后台任务（QThread + 取消）
+├── separation/                 # 适配器 + 任务（同目标结构）
+├── project/  io/  settings.py  # 同目标结构
+scripts/
+├── e2e_smoke.py                # 离屏端到端：导入→分离→波形→混音→导出
+└── audio_device_check.py       # 真实声卡自检
+```
+
+差异说明：
+
+- `ui/transport_bar.py`、`ui/theme.py`、`ui/dialogs/` 未拆分——M1 体量下拆文件只增加跳转成本，M2 做主题与首次运行向导时再拆。
+- `io/exporter.py` 合并进 `core/mixdown.py`：导出本质是"复用混音数学 + 编码"，放在 core 才能与播放共享同一实现（ADR 的"单一混音实现"）。
+- `ui/track_tree.py` 改名为 `track_panel.py`：M1 只有一级平铺轨，用行控件比 QTreeWidget 更直接；M2 接入组/子轨时升级为树。
+
+
+
+---
+
 ## 5. 关键接口与数据模型
 
 ### 5.1 分离适配器协议

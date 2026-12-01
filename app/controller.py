@@ -1,9 +1,11 @@
-﻿"""应用控制器：把领域模块与 UI 连接起来（架构 §3 的应用层）。
+"""应用控制器：把领域模块与 UI 连接起来（架构 §3 的应用层）。
 
 职责边界：
 - 只做用例编排与状态同步，不碰 Qt 控件文本以外的 UI 细节；
-- 所有长操作（分离）走 `SeparationJob`，UI 线程不阻塞；
-- 项目文件的写入统一经 `ProjectStore`（原子 + 备份）。
+- 所有长操作（分离、导出）走后台线程，UI 线程不阻塞；
+- 项目文件的写入统一经 `ProjectStore`（原子 + 备份）；
+- 播放使用 `AudioEngine`，混音参数由 `resolve_mix` 统一解析，
+  保证试听与导出的混音数学是同一份。
 """
 from __future__ import annotations
 
@@ -11,8 +13,12 @@ import logging
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, QTimer, Qt, Signal
 
+from app.core.audio_engine import AudioEngine
+from app.core.mix_params import ResolvedMix, resolve_mix, update_track_mix
+from app.core.mixdown import ExportResult
+from app.export.job import ExportJob
 from app.io.importer import import_audio
 from app.project.project_store import ProjectError, ProjectStore
 from app.project.schema import MixState, Project, SourceInfo, StemNode
@@ -22,6 +28,8 @@ from app.settings import Settings, SettingsStore
 
 log = logging.getLogger("app.controller")
 
+MIX_AUTOSAVE_MS = 2000          # 混音状态变更后 2 s 内落盘（FR-602）
+
 
 class AppController(QObject):
     projectChanged = Signal(object)          # Project | None
@@ -30,6 +38,15 @@ class AppController(QObject):
     busyChanged = Signal(bool)
     errorOccurred = Signal(str)
     statusChanged = Signal(str)
+
+    mixChanged = Signal(object)              # ResolvedMix
+    playbackStateChanged = Signal(bool)
+    playbackPositionChanged = Signal(float)
+    exportStarted = Signal()
+    exportProgress = Signal(float, str)
+    exportFinished = Signal(object)          # ExportResult
+    exportFailed = Signal(str)
+    exportCancelled = Signal()
 
     def __init__(self, store: SettingsStore, settings: Settings,
                  project_root: Path | None = None) -> None:
@@ -47,11 +64,25 @@ class AppController(QObject):
             models_dir=self.settings.models_path(store.app_dir) if self.settings.models_dir else None,
         )
         self.job: SeparationJob | None = None
+        self.export_job: ExportJob | None = None
+        self._resolved: ResolvedMix | None = None
+
+        self.engine = AudioEngine(device=self.settings.output_device)
+        self._wire_engine()
+
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(MIX_AUTOSAVE_MS)
+        self._save_timer.timeout.connect(self.save_project)
 
     # ---------- 导入 ----------
     def import_file(self, path: Path) -> bool:
         """导入 → 建项目 → 写归一化 wav。同步执行（解码通常 1~3 s）。"""
         path = Path(path)
+        if self._is_busy():
+            self.errorOccurred.emit("有任务正在进行，请稍候再导入。")
+            return False
+        self.stop()
         self.statusChanged.emit(f"正在导入 {path.name} …")
         try:
             # 先解码（暂不入库），拿到元数据后再建项目目录，避免源文件放到错误位置
@@ -99,9 +130,10 @@ class AppController(QObject):
         if self.project is None or self.project_store is None:
             self.errorOccurred.emit("请先导入一首歌曲，再进行分离。")
             return False
-        if self.job is not None and self.job.isRunning():
-            self.errorOccurred.emit("已有分离任务在进行中。")
+        if self._is_busy():
+            self.errorOccurred.emit("已有任务在进行中。")
             return False
+        self.pause()
 
         input_wav = self.project_store.dir / "original" / "normalized.wav"
         if not input_wav.exists():
@@ -125,7 +157,6 @@ class AppController(QObject):
         self.busyChanged.emit(True)
         self.statusChanged.emit("开始分离（6 轨 BS-RoFormer）…")
         self.job.start()
-        log.info("start_separation: 已 start，isRunning=%s", self.job.isRunning())
         return True
 
     def cancel_separation(self) -> None:
@@ -142,13 +173,14 @@ class AppController(QObject):
             peak_scale=float(getattr(self.adapter, "last_scale", 1.0)),
         )
         self.project.stems[model_id] = node
+        self.project.mix = MixState()          # 新的一次分离：混音状态回到默认
         try:
             self.project_store.save(self.project)
         except ProjectError as exc:
             self.errorOccurred.emit(f"分离完成但项目保存失败：{exc}")
         self.busyChanged.emit(False)
         self.separationFinished.emit(paths)
-        self.projectChanged.emit(self.project)
+        self._refresh_mix(reload_engine=True)
         self.statusChanged.emit(f"分离完成：{len(paths)} 轨已写入项目")
 
     def _on_job_failed(self, message: str) -> None:
@@ -160,20 +192,138 @@ class AppController(QObject):
         self.busyChanged.emit(False)
         self.statusChanged.emit("已取消分离（未留下半成品）")
 
-    # ---------- 内部 ----------
+    # ---------- 播放 ----------
+    def resolved_mix(self) -> ResolvedMix | None:
+        return self._resolved
+
+    def play(self) -> None:
+        if self._resolved is None or not self._resolved.tracks:
+            self.errorOccurred.emit("还没有可播放的音轨，请先分离。")
+            return
+        if self.engine.mix is None:
+            if not self.engine.load(self._resolved):
+                return
+        self.engine.play()
+        if self.engine.is_playing:
+            self.statusChanged.emit("播放中")
+
+    def pause(self) -> None:
+        self.engine.pause()
+
+    def toggle_play(self) -> None:
+        if self.engine.is_playing:
+            self.pause()
+        else:
+            self.play()
+
+    def stop(self) -> None:
+        self.engine.stop()
+
+    def seek(self, seconds: float) -> None:
+        self.engine.seek(seconds)
+
+    def set_master_db(self, db: float) -> None:
+        self.settings.master_volume_db = float(db)
+        self.engine.set_master_db(db)
+
+    # ---------- 混音参数 ----------
+    def set_track_mix(self, key: str, *, gain_db: float | None = None,
+                      muted: bool | None = None, soloed: bool | None = None) -> None:
+        if self.project is None:
+            return
+        update_track_mix(self.project.mix, key, gain_db=gain_db, muted=muted,
+                         soloed=soloed)
+        self._apply_mix_to_engine()
+        self._save_timer.start()
+
+    def _apply_mix_to_engine(self) -> None:
+        self._resolved = self._resolve()
+        if self._resolved is not None:
+            if self.engine.mix is None and self._resolved.tracks:
+                self.engine.load(self._resolved)
+            else:
+                self.engine.set_master_db(self._resolved.master_gain_db)
+                for track in self._resolved.tracks:
+                    self.engine.set_track_gain(track.key, track.gain_db, track.audible)
+        self.mixChanged.emit(self._resolved)
+
+    def _resolve(self) -> ResolvedMix | None:
+        if self.project is None or self.project_store is None:
+            return None
+        return resolve_mix(self.project, self.project_store.dir,
+                           master_gain_db=self.settings.master_volume_db)
+
+    def _refresh_mix(self, reload_engine: bool = False) -> None:
+        self._resolved = self._resolve()
+        if self._resolved is not None:
+            if not self._resolved.tracks:
+                self.engine.shutdown()          # 还没分离：不占音频设备
+            elif reload_engine or self.engine.mix is None:
+                self.engine.load(self._resolved)
+            self._apply_mix_to_engine()
+        self.projectChanged.emit(self.project)
+
+    # ---------- 导出 ----------
+    def can_export(self) -> bool:
+        return bool(self._resolved and self._resolved.tracks) and not self._is_busy()
+
+    def start_export(self, out_path: Path, fmt: str, normalize_peak: bool) -> bool:
+        if self._resolved is None or not self._resolved.tracks:
+            self.errorOccurred.emit("还没有可导出的音轨，请先分离。")
+            return False
+        if self._is_busy():
+            self.errorOccurred.emit("已有任务在进行中。")
+            return False
+        self.pause()
+        ffmpeg = self.settings.ffmpeg_path
+        self.export_job = ExportJob(self._resolved, out_path, fmt, normalize_peak,
+                                    ffmpeg=ffmpeg, parent=self)
+        queued = Qt.ConnectionType.QueuedConnection
+        self.export_job.signals.progress.connect(self.exportProgress, queued)
+        self.export_job.signals.finished.connect(self._on_export_done, queued)
+        self.export_job.signals.failed.connect(self._on_export_failed, queued)
+        self.export_job.signals.cancelled.connect(self._on_export_cancelled, queued)
+        self.busyChanged.emit(True)
+        self.exportStarted.emit()
+        self.statusChanged.emit("正在导出混音…")
+        self.export_job.start()
+        return True
+
+    def cancel_export(self) -> None:
+        if self.export_job is not None and self.export_job.isRunning():
+            self.export_job.cancel()
+            self.statusChanged.emit("正在取消导出…")
+
+    def _on_export_done(self, result: ExportResult) -> None:
+        self.busyChanged.emit(False)
+        self.exportFinished.emit(result)
+        self.statusChanged.emit(f"导出完成：{result.path.name}")
+
+    def _on_export_failed(self, message: str) -> None:
+        self.busyChanged.emit(False)
+        self.exportFailed.emit(message)
+        self.statusChanged.emit("导出失败")
+
+    def _on_export_cancelled(self) -> None:
+        self.busyChanged.emit(False)
+        self.exportCancelled.emit()
+        self.statusChanged.emit("已取消导出（未留下半成品）")
+
+    # ---------- 项目 ----------
     def _set_project(self, store: ProjectStore, project: Project) -> None:
         self.project_store = store
         self.project = project
         recents = [str(store.dir)] + [p for p in self.settings.recent_projects
                                       if p != str(store.dir)]
         self.settings.recent_projects = recents[:10]
-        try:
-            self.store.save(self.settings)
-        except OSError:
-            log.warning("最近项目列表保存失败", exc_info=True)
-        self.projectChanged.emit(project)
+        self._save_settings()
+        self._refresh_mix(reload_engine=True)
 
     def open_project(self, project_dir: Path) -> bool:
+        if self._is_busy():
+            self.errorOccurred.emit("有任务正在进行，请稍候再打开项目。")
+            return False
+        self.stop()
         store = ProjectStore(project_dir)
         try:
             project = store.load()
@@ -183,3 +333,74 @@ class AppController(QObject):
         self._set_project(store, project)
         self.statusChanged.emit(f"已打开项目：{project.name}")
         return True
+
+    def recent_projects(self) -> list[Path]:
+        """过滤掉已经不存在的最近项目。"""
+        out: list[Path] = []
+        for item in self.settings.recent_projects:
+            path = Path(item)
+            if (path / "project.json").exists():
+                out.append(path)
+        return out
+
+    def save_project(self) -> None:
+        if self.project is None or self.project_store is None:
+            return
+        self.project.touch()
+        try:
+            self.project_store.save(self.project)
+        except ProjectError as exc:
+            log.warning("项目保存失败：%s", exc)
+            self.errorOccurred.emit(f"项目保存失败：{exc}")
+
+    # ---------- 设置 ----------
+    def apply_settings(self, settings: Settings) -> None:
+        old_device = self.settings.output_device
+        self.settings = settings
+        self._save_settings()
+        if settings.output_device != old_device:
+            self._rebuild_engine()
+        self.statusChanged.emit("设置已保存")
+
+    def _save_settings(self) -> None:
+        try:
+            self.store.save(self.settings)
+        except OSError:
+            log.warning("设置保存失败", exc_info=True)
+
+    def _rebuild_engine(self) -> None:
+        was_playing = self.engine.is_playing
+        self.engine.shutdown()
+        self.engine = AudioEngine(device=self.settings.output_device)
+        self._wire_engine()
+        if self._resolved is not None and self._resolved.tracks:
+            self.engine.load(self._resolved)
+            if was_playing:
+                self.engine.play()
+
+    # ---------- 生命周期 ----------
+    def shutdown(self) -> None:
+        """窗口关闭时调用：停播放、存项目、收尾后台任务。"""
+        self._save_timer.stop()
+        try:
+            self.stop()
+        except Exception:
+            pass
+        self.save_project()
+        if self.job is not None and self.job.isRunning():
+            self.job.cancel()
+        if self.export_job is not None and self.export_job.isRunning():
+            self.export_job.cancel()
+        self.engine.shutdown()
+        self._save_settings()
+
+    # ---------- 内部 ----------
+    def _is_busy(self) -> bool:
+        return ((self.job is not None and self.job.isRunning())
+                or (self.export_job is not None and self.export_job.isRunning()))
+
+    def _wire_engine(self) -> None:
+        self.engine.stateChanged.connect(self.playbackStateChanged)
+        self.engine.positionChanged.connect(self.playbackPositionChanged)
+        self.engine.errorOccurred.connect(self.errorOccurred)
+        self.engine.finished.connect(lambda: self.statusChanged.emit("播放结束"))
