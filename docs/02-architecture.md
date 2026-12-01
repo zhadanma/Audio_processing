@@ -484,6 +484,7 @@ flowchart LR
 | SeparationWorker | QThread（单实例） | 模型加载与推理 | 独占 GPU；同一时间只跑一个分离任务；其余排队 |
 | ExportWorker | QThread | 混音渲染与编码 | 只读访问 stem 数组 |
 | PeakWorker | QThread | 波形峰值计算 | 低优先级，可与分离并发 |
+| 波形渲染 | UI 线程 | 把当前视野的包络栅格化成位图（换轨/缩放/改尺寸时重建） | 播放头移动只重画缓存位图，单次 < 10 ms |
 | **AudioRenderAhead** | threading.Thread | 按块调用 `Mixer.render`（FLAC 解码、读盘）并塞进有界队列（默认 8 块 ≈ 186 ms） | 唯一做音频 I/O 的线程；不碰 Qt |
 | PortAudio 回调线程 | sounddevice | 从队列取块拷贝到输出缓冲 | **无磁盘 I/O**、无锁、无大分配、无 Qt/日志调用；队列空则补静音并计数 |
 
