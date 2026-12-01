@@ -23,7 +23,8 @@ def make_project(root, name: str = "Song") -> ProjectStore:
     (store.dir / "stems").mkdir(exist_ok=True)
     files = {}
     for stem in ("vocals", "drums"):
-        rel = f"stems/{stem}.wav"
+        rel = f"stems/{NODE}/{stem}.wav"
+        (store.dir / "stems" / NODE).mkdir(parents=True, exist_ok=True)
         sf.write(str(store.dir / rel),
                  np.full((SR, 2), 0.2, np.float32), SR, subtype="PCM_24")
         files[stem] = rel
@@ -130,10 +131,10 @@ def test_drum_expansion_creates_child_node(tmp_path, qapp):
     controller.open_project(project_store.dir)
     assert controller.expandable_drum_parent() == NODE
 
-    kick = project_store.dir / "stems" / "kick.flac"
+    kick = project_store.dir / "stems" / "drumsep_htdemucs" / "kick.flac"
+    kick.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(kick), np.full((SR, 2), 0.1, np.float32), SR, subtype="PCM_24")
-    controller._on_drums_separated({"kick": kick},
-                                   project_store.dir / "stems" / "drumsep_htdemucs", NODE)
+    controller._on_drums_separated({"kick": kick}, kick.parent, NODE)
 
     child_key = f"{NODE}__drumsep_htdemucs"
     child = controller.project.stems[NODE].children[child_key]
@@ -160,4 +161,78 @@ def test_drum_separation_requires_parent_stem(tmp_path, qapp):
     controller.errorOccurred.connect(errors.append)
     assert controller.start_drum_separation() is False
     assert errors and "鼓轨" in errors[0]
+    controller.shutdown()
+
+def test_usage_report_lists_nodes(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    items = controller.usage_report()
+    nodes = [i for i in items if i.kind == "node"]
+    assert nodes and nodes[0].key == NODE
+    assert nodes[0].removable is True
+    controller.shutdown()
+
+
+def test_remove_drum_child_restores_parent_stem(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+
+    kick = project_store.dir / "stems" / "drumsep_htdemucs" / "kick.flac"
+    kick.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(kick), np.full((SR, 2), 0.1, np.float32), SR, subtype="PCM_24")
+    controller._on_drums_separated({"kick": kick}, kick.parent, NODE)
+    mix = controller.resolved_mix()
+    assert leaf_key(NODE, "drums") not in [t.key for t in mix.tracks]
+
+    child_key = f"{NODE}__drumsep_htdemucs"
+    assert controller.remove_separation_node(child_key) is True
+
+    mix = controller.resolved_mix()
+    assert leaf_key(NODE, "drums") in [t.key for t in mix.tracks]   # 原鼓轨回来了
+    assert child_key not in controller.project.stems[NODE].children
+    assert not kick.exists()                                        # 文件已删
+    controller.shutdown()
+
+
+def test_remove_top_level_node_clears_mix(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    stem_dir = project_store.dir / "stems"
+
+    assert controller.remove_separation_node(NODE) is True
+    assert controller.project.stems == {}
+    assert controller.resolved_mix().tracks == ()
+    assert not stem_dir.exists() or not any(stem_dir.iterdir())
+    assert controller.engine.mix is None
+
+    reloaded = make_controller(tmp_path)
+    reloaded.open_project(project_store.dir)
+    assert reloaded.project.stems == {}
+    controller.shutdown()
+    reloaded.shutdown()
+
+
+def test_remove_unknown_node_reports_error(tmp_path, qapp):
+    controller = make_controller(tmp_path)
+    errors: list[str] = []
+    controller.errorOccurred.connect(errors.append)
+    assert controller.remove_separation_node("nope") is False
+    assert errors
+    controller.shutdown()
+
+
+def test_clear_exports_removes_files(tmp_path, qapp):
+    project_store = make_project(tmp_path / "projects")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    exports = project_store.dir / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    (exports / "a.wav").write_bytes(b"x" * 1024)
+
+    assert controller.clear_exports() is True
+    assert exports.exists() and not any(exports.iterdir())
+    assert controller.clear_exports() is False        # 已经空了
     controller.shutdown()

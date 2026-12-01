@@ -35,6 +35,7 @@ from app.settings import Settings
 from app.ui.export_dialog import ExportDialog
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.track_panel import STEM_ORDER, RowSpec, TrackPanel, label_for
+from app.ui.usage_dialog import UsageDialog
 from app.ui.waveform import PeakLoader, WaveformView
 
 
@@ -201,6 +202,11 @@ class MainWindow(QMainWindow):
         self.act_settings = QAction("设置(&P)…", self)
         self.act_settings.triggered.connect(self._on_settings)
 
+        self.act_usage = QAction("磁盘占用(&U)…", self)
+        self.act_usage.setToolTip("查看各级分离结果占用的空间，可删除某一级")
+        self.act_usage.triggered.connect(self._on_usage)
+        self.act_usage.setEnabled(False)
+
         self.act_about = QAction("关于(&A)", self)
         self.act_about.triggered.connect(self._on_about)
 
@@ -284,6 +290,8 @@ class MainWindow(QMainWindow):
         m_project.addAction(self.act_separate)
         m_project.addAction(self.act_drums)
         m_project.addAction(self.act_cancel)
+        m_project.addSeparator()
+        m_project.addAction(self.act_usage)
         m_project.addSeparator()
         self.recent_menu = m_project.addMenu("最近打开")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
@@ -404,8 +412,21 @@ class MainWindow(QMainWindow):
         if self.controller is not None:
             self.controller.apply_settings(new_settings)
 
-    def _on_about(self) -> None:
-        QMessageBox.about(
+    def _on_usage(self) -> None:
+        if self.controller is None or self.controller.project_store is None:
+            self.statusBar().showMessage("请先导入或打开一个项目")
+            return
+        dialog = UsageDialog(self.controller.usage_report, self._usage_remove, self)
+        dialog.exec()
+
+    def _usage_remove(self, key: str) -> bool:
+        if self.controller is None:
+            return False
+        if key == "exports":
+            return self.controller.clear_exports()
+        return self.controller.remove_separation_node(key)
+
+    def _on_about(self) -> None:        QMessageBox.about(
             self, "关于 音频分轨处理",
             "音频分轨处理 v0.1（M1）\n\n"
             "分离：6 轨 BS-RoFormer（MSST）\n"
@@ -428,6 +449,7 @@ class MainWindow(QMainWindow):
             return
         self.act_separate.setEnabled(True)
         self.act_export.setEnabled(bool(project.stems))
+        self.act_usage.setEnabled(True)
         self._refresh_drum_action()
         self.setWindowTitle(f"音频分轨处理 — {project.name}")
         self.transport.set_duration(project.source.duration_s)

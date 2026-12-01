@@ -16,6 +16,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 
 from app.core.audio_engine import AudioEngine
+from app.core.disk_usage import UsageItem, dir_size, project_usage
 from app.core.mix_params import ResolvedMix, resolve_mix, update_track_mix
 from app.core.mixdown import ExportResult
 from app.export.job import ExportJob
@@ -422,6 +423,131 @@ class AppController(QObject):
             if (path / "project.json").exists():
                 out.append(path)
         return out
+
+    # ---------- 磁盘占用（FR-604） ----------
+    def usage_report(self) -> list[UsageItem]:
+        if self.project is None or self.project_store is None:
+            return []
+        return project_usage(self.project, self.project_store.dir)
+
+    def clear_exports(self) -> bool:
+        """清空项目的 exports/ 目录。"""
+        if self.project_store is None:
+            return False
+        path = self.project_store.dir / "exports"
+        size, files = dir_size(path)
+        if not files:
+            return False
+        shutil.rmtree(path, ignore_errors=True)
+        path.mkdir(parents=True, exist_ok=True)
+        self.statusChanged.emit(f"已清空导出目录，释放 {size / (1024 * 1024):.1f} MB")
+        return True
+
+    def remove_separation_node(self, node_key: str) -> bool:
+        """删除某一级分离结果（连同子节点与磁盘文件），用于释放空间。
+
+        删除鼓组细分的子节点时，父节点原来的 `drums` 轨会重新参与混音——
+        因为一级分离的文件一直保留着。
+        """
+        if self.project is None or self.project_store is None:
+            self.errorOccurred.emit("还没有打开的项目。")
+            return False
+        if self._is_busy():
+            self.errorOccurred.emit("有任务在进行中，请稍后再删除。")
+            return False
+
+        found = self._find_node(node_key)
+        if found is None:
+            self.errorOccurred.emit("找不到这一级分离结果（可能已被删除）。")
+            return False
+        parent, key, node = found
+
+        removed_keys = [k for k, _n in self._walk_nodes(key, node)]
+        dirs = {self._node_dir(node)}
+        for _k, child in self._walk_nodes(key, node):
+            if child is not node:
+                dirs.add(self._node_dir(child))
+
+        # 从树里摘掉
+        if parent is None:
+            self.project.stems.pop(key, None)
+        else:
+            parent.children.pop(key, None)
+
+        # 清理这些节点对应的混音状态键
+        for removed in removed_keys:
+            for track_key in list(self.project.mix.tracks):
+                if track_key == removed or track_key.startswith(removed + ":"):
+                    self.project.mix.tracks.pop(track_key, None)
+
+        # 只删除不再被其它节点引用的目录，且必须位于项目目录内
+        still_used = {self._node_dir(n) for n in self._collect_all_nodes()}
+        freed = 0
+        for path in dirs:
+            if path in still_used:
+                continue
+            freed += self._delete_tree(path)
+
+        self.pause()
+        try:
+            self.project_store.save(self.project)
+        except ProjectError as exc:
+            self.errorOccurred.emit(f"项目保存失败：{exc}")
+        self._refresh_mix(reload_engine=True)
+        self.statusChanged.emit(
+            f"已删除 {key}，释放 {freed / (1024 * 1024):.1f} MB")
+        return True
+
+    def _walk_nodes(self, key: str, node: StemNode):
+        yield key, node
+        for child_key, child in node.children.items():
+            yield from self._walk_nodes(child_key, child)
+
+    def _find_node(self, node_key: str, node: StemNode | None = None,
+                   parent: StemNode | None = None):
+        """返回 (父节点或 None, 节点 key, 节点)。"""
+        table = self.project.stems.items() if node is None else node.children.items()
+        for key, current in table:
+            if key == node_key:
+                return parent, key, current
+            found = self._find_node(node_key, current, current)
+            if found is not None:
+                return found
+        return None
+
+    def _collect_all_nodes(self) -> list[StemNode]:
+        out: list[StemNode] = []
+
+        def walk(node: StemNode) -> None:
+            out.append(node)
+            for child in node.children.values():
+                walk(child)
+
+        for node in self.project.stems.values():
+            walk(node)
+        return out
+
+    def _node_dir(self, node: StemNode) -> Path:
+        for rel in node.files.values():
+            return (self.project_store.dir / rel).parent
+        return self.project_store.dir / "stems"
+
+    def _delete_tree(self, path: Path) -> int:
+        """删除项目内的一棵目录树，返回释放的字节数（越界一律拒绝）。"""
+        assert self.project_store is not None
+        project_dir = self.project_store.dir.resolve()
+        target = Path(path).resolve()
+        if target == project_dir or project_dir not in target.parents:
+            log.warning("拒绝删除项目目录之外/根目录：%s", target)
+            return 0
+        if target.name == "stems" or target.name == "original":
+            log.warning("拒绝删除公共目录：%s", target)
+            return 0
+        size, _files = dir_size(target)
+        shutil.rmtree(target, ignore_errors=True)
+        log.info("已删除 %s（%.1f MB）", target, size / (1024 * 1024))
+        return size
+
 
     def save_project(self) -> None:
         if self.project is None or self.project_store is None:

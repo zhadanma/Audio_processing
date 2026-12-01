@@ -240,6 +240,7 @@ class AudioEngine(QObject):
         if self.mixer is not None:
             self.mixer.close()
             self.mixer = None
+        self.mix = None
 
 
 def _resample(data: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
