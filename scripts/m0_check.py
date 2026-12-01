@@ -35,6 +35,15 @@ DRUMSEP = {
     "config": MSST_DIR / "configs" / "config_drumsep.yaml",
     "weights": ROOT / ".scratch" / "tools" / "drumsep" / "model_drumsep_htdemucs.th",
 }
+# 2 轨（Vocals / Instrumental）BS-RoFormer，用于级联的第一级：
+# 先用它拿到干净人声与伴奏，再让 htdemucs_6s 只在伴奏上拆 5 轨。
+ROFORMER = {
+    "name": "bs_roformer_ep317",
+    "model_type": "bs_roformer",
+    "config": ROOT / ".scratch" / "tools" / "roformer" / "bs_roformer_ep317" / "config.yaml",
+    "weights": ROOT / ".scratch" / "tools" / "roformer" / "bs_roformer_ep317" / "model.ckpt",
+    "extract_instrumental": True,
+}
 
 
 def env_report(device_arg: str) -> dict:
@@ -225,6 +234,10 @@ def run_msst(job: dict, src: Path, out_dir: Path, device: str = "cuda",
         cmd.append("--use_tta")
     if bigshifts and bigshifts > 1:
         cmd += ["--bigshifts", str(int(bigshifts))]
+    if job.get("extract_instrumental"):
+        # 2 轨模型的 config 常带 target_instrument（只存目标轨），
+        # 用该开关把伴奏轨一并导出
+        cmd.append("--extract_instrumental")
     stop: dict = {}
     vram: dict = {}
     sampler = threading.Thread(target=_vram_sampler, args=(stop, vram), daemon=True)
@@ -258,6 +271,8 @@ def main() -> None:
     ap.add_argument("--out", default=str(DEFAULT_OUT), help="输出目录")
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     ap.add_argument("--drumsep", action="store_true", help="对 drums 轨追加 DrumSep 二级验证")
+    ap.add_argument("--cascade", action="store_true",
+                    help="级联模式：先 BS-RoFormer 出人声/伴奏，再用 htdemucs_6s 在伴奏上拆 5 轨")
     ap.add_argument("--stage1-chunk", type=float, default=0.0,
                     help="阶段1 分块秒数（0=用配置默认）")
     ap.add_argument("--stage1-batch", type=int, default=0,
@@ -312,6 +327,32 @@ def main() -> None:
         print(f"[m0] 时长 {report['input']['duration_s']} s, "
               f"{report['input']['sample_rate']} Hz, {report['input']['channels']} ch")
 
+        stage1_src = src
+        vocals_path: Path | None = None
+
+        if args.cascade:
+            # 级联：先用 BS-RoFormer（2 轨）分出干净的人声/伴奏，
+            # 再让 htdemucs_6s 在“伴奏”上拆鼓/贝斯/吉他/钢琴/其他。
+            # 听感上比直接从全曲拆 6 轨更干净（2026-12-01 人工试听结论）。
+            print("[m0] 级联阶段0: BS-RoFormer 人声/伴奏二分 ...")
+            res0 = run_msst(ROFORMER, src, out_root / "stage0_roformer",
+                            device=report["env"]["device_used"])
+            report["roformer"] = res0
+            print(f"[m0]   完成: {res0['wall_s']} s，显存峰值约 {res0['vram_used_peak_mb']} MB")
+            v = next((Path(f) for f in res0["files"] if Path(f).stem.lower().startswith("vocal")), None)
+            inst = next((Path(f) for f in res0["files"]
+                         if "instrument" in Path(f).name.lower()), None)
+            if v is None or inst is None:
+                raise SystemExit("RoFormer 未产出 vocals/instrumental，检查 --extract_instrumental")
+            vocals_path = v
+            stage1_src = inst
+            # 统一成小写文件名，便于后续按 stem key 取用
+            fixed = out_root / "stems"
+            fixed.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(v, fixed / "vocals.wav")
+            report["vocals"] = audio_info(v)
+            print(f"[m0]   人声轨: {v.name} → stems/vocals.wav")
+
         print("[m0] 阶段1: htdemucs_6s 六轨分离 ...")
         cfg1 = config_variant(
             HTDEMUCS_6S["config"], out_root / "_configs",
@@ -321,9 +362,10 @@ def main() -> None:
         )
         if cfg1 != HTDEMUCS_6S["config"]:
             print(f"[m0] 阶段1 使用降配配置: {cfg1.name}")
-        res1 = run_msst(HTDEMUCS_6S, src, out_root / "stage1_htdemucs_6s",
+        res1 = run_msst(HTDEMUCS_6S, stage1_src, out_root / "stage1_htdemucs_6s",
                         device=report["env"]["device_used"], config_path=cfg1,
                         tta=args.stage1_tta, bigshifts=args.stage1_bigshifts)
+        res1["input"] = str(stage1_src)
         res1["config_used"] = str(cfg1)
         res1["override"] = {"chunk_s": args.stage1_chunk, "batch": args.stage1_batch,
                             "overlap": args.stage1_overlap, "tta": args.stage1_tta,
@@ -333,6 +375,18 @@ def main() -> None:
         for f in res1["files"]:
             info = audio_info(Path(f))
             print(f"[m0]   - {Path(f).name}: {info['duration_s']} s")
+
+        if args.cascade:
+            # 级联成品：RoFormer 的 vocals + htdemucs 的 5 轨，合并到 stems/
+            fixed = out_root / "stems"
+            fixed.mkdir(parents=True, exist_ok=True)
+            for p in res1["files"]:
+                name = Path(p).name
+                if name.lower().startswith("vocal"):
+                    continue  # 用 RoFormer 的人声替换
+                shutil.copy2(p, fixed / name)
+            report["cascade_stems"] = sorted(str(p) for p in fixed.glob("*.wav"))
+            print(f"[m0]   级联成品: {len(report['cascade_stems'])} 轨 → {fixed}")
 
         drums = next((Path(f) for f in res1["files"] if "drum" in Path(f).name.lower()), None)
 
