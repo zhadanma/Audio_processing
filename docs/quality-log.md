@@ -548,3 +548,9 @@ DrumSep 的 `config_drumsep.yaml` 默认 `inference.batch_size: 8`、`training.s
 4. QA 脚本自身污染项目：拖动滑块用例的随机静音状态被自动保存，改为测试后复位 + 用项目副本做"只留贝斯"对比。
 
 **未自动化**：听感评分（需人耳）、第三方播放器兼容抽查、打包产物。
+
+## 2026-12-01 启动方式与数据目录兜底
+
+- 新增 **`start.cmd`**（纯 ASCII 批处理）：双击即用内置运行时启动，不依赖系统 Python，也不受 PowerShell 执行策略影响；缺少模型时给出提示而不是直接失败。
+- `settings.resolve_app_dir()`：启动前实际写一次探针文件；`%LOCALAPPDATA%\AudioProcessing` 不可写时退到临时目录 `AudioProcessing`，并在状态栏提示，避免"启动即崩"。
+- 说明：批处理最初写成 UTF-8 含中文，cmd.exe 按 OEM 代码页解析会拆坏命令行（实测报 `'exe" -m app.main' 不是内部或外部命令`），因此改写为纯 ASCII + CRLF。

@@ -28,11 +28,31 @@
 
 ## 运行方式
 
-全部依赖与运行环境都在项目文件夹内（`runtime/`、`vendor/`、`models/`），不依赖机器上的 conda/pip：
+全部依赖与运行环境都在项目文件夹内（`runtime/`、`vendor/`、`models/`），不依赖机器上的 conda/pip。
+
+**日常启动（三选一）**
+
+| 方式 | 操作 |
+|---|---|
+| 双击 | 资源管理器里双击项目根目录的 **`start.cmd`** |
+| PowerShell | `.\run.ps1` |
+| 手动 | `.\runtime\python\python.exe -m app.main` |
+
+首次启动会弹一次「首次运行自检」（模型 / ffmpeg / 音频输出 / 计算设备 / 数据目录），之后不再自动弹，可从「设置 → 运行自检」手动再跑。
+
+如果双击 `run.ps1` 被 PowerShell 执行策略拦住，改用 `start.cmd`，或用：
 
 ```powershell
-.\run.ps1                                  # 启动应用
-.\runtime\python\python.exe -m pytest -q    # 跑测试
+powershell -ExecutionPolicy Bypass -File .\run.ps1
+```
+
+**跑测试 / 验证**
+
+```powershell
+.\runtime\python\python.exe -m pytest -q                       # 152 个单元测试
+$env:QT_QPA_PLATFORM='offscreen'
+.\runtime\python\python.exe -u scripts\qa_check.py             # QA 清单（约 5 分钟）
+.\runtime\python\python.exe -u scripts\audio_device_check.py   # 声卡自检
 ```
 
 构建/重建方式见 [内置运行时](05-runtime.md)。

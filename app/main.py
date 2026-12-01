@@ -18,7 +18,7 @@ os.environ.setdefault("PYQTGRAPH_QT_LIB", "PySide6")
 from PySide6.QtWidgets import QApplication, QMessageBox   # noqa: E402
 
 from app.controller import AppController
-from app.settings import SettingsStore
+from app.settings import SettingsStore, resolve_app_dir
 from app.ui.main_window import MainWindow
 
 LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
@@ -52,10 +52,13 @@ def install_exception_hook(logger: logging.Logger) -> None:
 
 
 def main() -> int:
-    store = SettingsStore()
+    app_dir, used_fallback = resolve_app_dir()
+    store = SettingsStore(app_dir)
     logger = setup_logging(store.log_dir())
     settings = store.load()
     logger.info("应用启动，设置文件 %s", store.path)
+    if used_fallback:
+        logger.warning("默认数据目录不可写，已退到 %s", app_dir)
 
     app = QApplication(sys.argv)
     app.setApplicationName("音频分轨处理")
@@ -65,6 +68,9 @@ def main() -> int:
     controller = AppController(store, settings)
     window = MainWindow(settings, controller)
     window.show()
+    if used_fallback:
+        window.statusBar().showMessage(
+            f"注意：默认数据目录不可写，设置与项目改存 {app_dir}", 0)
     code = app.exec()
     # 收尾顺序很重要：PortAudio 必须在 QApplication 之后、解释器退出之前释放，
     # 否则进程会以 0xC0000409 崩溃

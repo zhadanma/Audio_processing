@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -20,6 +21,30 @@ def default_app_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA")
     root = Path(base) if base else Path.home() / "AppData" / "Local"
     return root / APP_DIR_NAME
+
+
+def fallback_app_dir() -> Path:
+    """默认目录不可写时的兜底（临时目录，至少让应用能起来）。"""
+    return Path(tempfile.gettempdir()) / APP_DIR_NAME
+
+
+def resolve_app_dir(preferred: Path | None = None) -> tuple[Path, bool]:
+    """返回 (可写的数据目录, 是否用了兜底)。
+
+    首次启动时 %LOCALAPPDATA% 可能因为权限/策略不可写；这里先实际写一个探针
+    文件，失败就退到临时目录，避免应用启动即崩（FR-801）。
+    """
+    base = Path(preferred) if preferred else default_app_dir()
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        probe = base / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return base, False
+    except OSError:
+        fallback = fallback_app_dir()
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback, True
 
 
 @dataclass

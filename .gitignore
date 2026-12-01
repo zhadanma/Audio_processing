@@ -65,3 +65,6 @@ pip-*/
 *.swp
 Thumbs.db
 desktop.ini
+
+# 兜底数据目录（数据目录不可写时才会生成，且不应入库）
+/AudioProcessing/

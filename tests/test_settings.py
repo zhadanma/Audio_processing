@@ -44,3 +44,17 @@ def test_models_path_defaults_under_app_dir(tmp_path):
     assert s.models_path(tmp_path) == tmp_path / "models"
     s2 = Settings(models_dir=str(tmp_path / "custom"))
     assert s2.models_path(tmp_path) == tmp_path / "custom"
+
+def test_resolve_app_dir_prefers_writable(tmp_path):
+    from app.settings import resolve_app_dir
+    path, fallback = resolve_app_dir(tmp_path / "data")
+    assert path == tmp_path / "data" and fallback is False
+
+
+def test_resolve_app_dir_falls_back_when_blocked(tmp_path):
+    from app.settings import fallback_app_dir, resolve_app_dir
+    blocker = tmp_path / "blocked"
+    blocker.write_text("x", encoding="utf-8")     # 同名文件 → mkdir 必然失败
+    path, fallback = resolve_app_dir(blocker / "data")
+    assert fallback is True
+    assert path == fallback_app_dir()
