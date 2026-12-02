@@ -254,3 +254,61 @@ def test_waveform_cache_row_and_clear(tmp_path, qapp):
     assert not any(cache.iterdir())
     assert controller.clear_cache() is False
     controller.shutdown()
+
+
+# ---------- 最近项目：删除 / 只移出列表 ----------
+
+def test_delete_project_removes_folder_and_recent_entry(tmp_path, qapp):
+    """删除项目：整目录（含分轨）消失，最近列表同步清掉，内存状态回到空。"""
+    project_store = make_project(tmp_path / "projects", "A")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    assert (project_store.dir / "stems" / NODE / "vocals.wav").exists()
+
+    assert controller.delete_project(project_store.dir) is True
+    assert not project_store.dir.exists()
+    assert controller.project is None
+    assert controller.project_store is None
+    assert str(project_store.dir) not in controller.settings.recent_projects
+    controller.shutdown()
+
+
+def test_delete_current_project_emits_empty_state(tmp_path, qapp):
+    """删除当前项目时发出 projectChanged(None)/mixChanged(None)，界面可回空态。"""
+    project_store = make_project(tmp_path / "projects", "A")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+    signals: list = []
+    controller.projectChanged.connect(signals.append)
+
+    assert controller.delete_project(project_store.dir) is True
+    assert signals == [None]
+    controller.shutdown()
+
+
+def test_delete_project_rejects_folder_without_project_json(tmp_path, qapp):
+    """防误删：没有 project.json 的目录一律拒绝，且目录必须原样保留。"""
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "keep.txt").write_text("keep", encoding="utf-8")
+    controller = make_controller(tmp_path)
+    errors: list[str] = []
+    controller.errorOccurred.connect(errors.append)
+
+    assert controller.delete_project(plain) is False
+    assert plain.exists() and (plain / "keep.txt").exists()
+    assert errors and "project.json" in errors[0]
+    controller.shutdown()
+
+
+def test_forget_recent_keeps_files_on_disk(tmp_path, qapp):
+    """从最近列表移除：只改列表，不删文件；重复移除返回 False。"""
+    project_store = make_project(tmp_path / "projects", "A")
+    controller = make_controller(tmp_path)
+    controller.open_project(project_store.dir)
+
+    assert controller.forget_recent(project_store.dir) is True
+    assert project_store.dir.exists()
+    assert (project_store.dir / "project.json").exists()
+    assert controller.forget_recent(project_store.dir) is False
+    controller.shutdown()

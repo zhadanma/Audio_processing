@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.project.schema import Project, SourceInfo, now_iso
+from app.project.schema import Project, SourceInfo
 
 PROJECT_FILE = "project.json"
 BACKUP_FILE = "project.json.bak"
@@ -97,6 +97,3 @@ class ProjectStore:
 
     def abspath(self, rel_path: str) -> Path:
         return self.dir / Path(rel_path)
-
-    def touch_updated(self, project: Project) -> None:
-        project.updated_at = now_iso()

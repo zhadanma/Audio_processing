@@ -76,7 +76,7 @@ class ModelsDialog(QDialog):
 
         self.detail = QLabel("")
         self.detail.setWordWrap(True)
-        self.detail.setStyleSheet("color: #8b949e;")
+        self.detail.setStyleSheet("color: #8A93A6;")
         self.table.currentCellChanged.connect(self._show_detail)
 
         self.progress = QProgressBar()
@@ -95,7 +95,7 @@ class ModelsDialog(QDialog):
         note = QLabel("权重随项目分发，安装后全程离线。校验和与 docs/model-manifest.md 一致；"
                       "缺失时按该文档的「重新获取」补回。")
         note.setWordWrap(True)
-        note.setStyleSheet("color: #8b949e;")
+        note.setStyleSheet("color: #8A93A6;")
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.table, 1)

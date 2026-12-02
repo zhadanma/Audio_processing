@@ -30,6 +30,7 @@ COMPONENTS = [
     ("MSST", "MIT", "分离推理引擎（vendor/msst）"),
     ("Demucs（htdemucs 结构）", "MIT", "DrumSep 的模型结构"),
     ("FFmpeg（静态构建）", "LGPL-2.1-or-later", "解码与 MP3 编码"),
+    ("three.js", "MIT", "空状态波纹动画（app/ui/assets，本地内嵌）"),
 ]
 
 QUALITY_NOTE = """\
@@ -59,7 +60,7 @@ class AboutDialog(QDialog):
 
         header = QLabel(f"<h2>{APP_NAME} v{__version__}</h2>")
         subtitle = QLabel("本地离线音乐分轨与混音工具")
-        subtitle.setStyleSheet("color: #8b949e;")
+        subtitle.setStyleSheet("color: #8A93A6;")
 
         tabs = QTabWidget()
         tabs.addTab(self._build_components(), "开源组件")

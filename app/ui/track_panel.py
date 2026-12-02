@@ -2,14 +2,17 @@
 
 面板只负责"用户想改成什么"，生效与持久化由控制器完成；
 数值回填时屏蔽信号，避免拖动滑块时被自己的刷新打断。
-组行表示被细分替换掉的那条父轨（如 drums），它的增益是子轨的乘子、
-静音/独奏向下作用。
+组行表示被细分替换掉的那条父轨，它的增益是子轨的乘子、静音/独奏向下作用。
+
+外观：行首有该轨色块（与波形行颜色一一对应），M/S 为语义色芯片，
+空项目时显示居中的空状态卡片（按钮复用主窗口的导入流程）。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -18,6 +21,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from app.ui import icons
+from app.ui.theme import TEXT_MUTED
+from app.ui.waveform import color_for
 
 STEM_LABELS = {
     "vocals": "人声", "drums": "鼓", "bass": "贝斯",
@@ -55,7 +62,7 @@ class RowSpec:
 
 
 class TrackRow(QWidget):
-    """一条轨的 M/S/音量控件。"""
+    """一条轨的色块 + 名称 + M/S/音量控件。"""
 
     changed = Signal(float, bool, bool)      # (gain_db, muted, soloed)
     selected = Signal(str)
@@ -69,10 +76,20 @@ class TrackRow(QWidget):
         self._soloed = spec.soloed
         self.is_group = spec.is_group
         self.setObjectName("trackRow")
-        self.set_selected(False)
+        self.setFixedHeight(34)
+        self._selected = False
+        self._apply_selected_style()
 
         self._collapsed = False
+
+        # 轨道色块：与波形行颜色一一对应（波形.py 的 color_for 是唯一权威）
+        self.chip = QLabel()
+        self.chip.setFixedSize(8, 22)
+        self.chip.setStyleSheet(
+            f"background: {color_for(spec.key)}; border-radius: 3px;")
+
         self.name = QLabel(self._label_text(spec))
+        self.name.setObjectName("trackName")
         self.name.setFixedWidth(88)
         if spec.is_group:
             font = self.name.font()
@@ -81,23 +98,19 @@ class TrackRow(QWidget):
         self.name.setToolTip(spec.key)
 
         self.mute_btn = QPushButton("M")
+        self.mute_btn.setObjectName("chipM")
         self.mute_btn.setCheckable(True)
-        self.mute_btn.setFixedWidth(26)
+        self.mute_btn.setFixedSize(24, 22)
         self.mute_btn.setToolTip("静音" + ("（整组）" if spec.is_group else ""))
         self.mute_btn.setChecked(spec.muted)
-        self.mute_btn.setStyleSheet(
-            "QPushButton { padding: 0; } "
-            "QPushButton:checked { background: #e5484d; color: white; border: none; }")
         self.mute_btn.toggled.connect(self._on_mute)
 
         self.solo_btn = QPushButton("S")
+        self.solo_btn.setObjectName("chipS")
         self.solo_btn.setCheckable(True)
-        self.solo_btn.setFixedWidth(26)
+        self.solo_btn.setFixedSize(24, 22)
         self.solo_btn.setToolTip("独奏" + ("（整组）" if spec.is_group else ""))
         self.solo_btn.setChecked(spec.soloed)
-        self.solo_btn.setStyleSheet(
-            "QPushButton { padding: 0; } "
-            "QPushButton:checked { background: #d9a536; color: black; border: none; }")
         self.solo_btn.toggled.connect(self._on_solo)
 
         self.slider = QSlider(Qt.Orientation.Horizontal)
@@ -107,13 +120,15 @@ class TrackRow(QWidget):
         self.slider.valueChanged.connect(self._on_gain)
 
         self.value_label = QLabel(self._fmt(spec.gain_db))
+        self.value_label.setObjectName("gainValue")
         self.value_label.setFixedWidth(44)
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight
                                       | Qt.AlignmentFlag.AlignVCenter)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6 + 14 * spec.depth, 1, 6, 1)
-        layout.setSpacing(4)
+        layout.setContentsMargins(10 + 14 * spec.depth, 0, 10, 0)
+        layout.setSpacing(6)
+        layout.addWidget(self.chip)
         layout.addWidget(self.name)
         layout.addWidget(self.mute_btn)
         layout.addWidget(self.solo_btn)
@@ -160,9 +175,15 @@ class TrackRow(QWidget):
         prefix = "▸ " if self._collapsed else "▾ "
         self.name.setText(prefix + self.name.text().lstrip("▸▾ ").strip())
 
+    def _apply_selected_style(self) -> None:
+        """选中态用动态属性 + 重刷样式（全局 QSS 里定义 #trackRow[selected]）。"""
+        self.setProperty("selected", bool(self._selected))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
     def set_selected(self, selected: bool) -> None:
-        self.setStyleSheet(
-            "#trackRow { background: rgba(88,166,255,40); }" if selected else "")
+        self._selected = bool(selected)
+        self._apply_selected_style()
 
     def mousePressEvent(self, event) -> None:        # noqa: N802
         self.selected.emit(self.key)
@@ -171,11 +192,67 @@ class TrackRow(QWidget):
         super().mousePressEvent(event)
 
 
+class EmptyState(QWidget):
+    """空项目状态：虚线玻璃卡 + 大图标 + 说明 + 导入按钮（复用现有导入流程）。"""
+
+    importRequested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("emptyState")
+
+        icon_label = QLabel()
+        icon_label.setPixmap(icons.icon("note", 44, color=TEXT_MUTED).pixmap(44, 44))
+        icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        title = QLabel("尚未加载项目")
+        title.setObjectName("emptyTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        hint = QLabel("导入一首歌并分离，即可开始调音、试听与导出")
+        hint.setObjectName("emptyHint")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint.setWordWrap(True)
+
+        self.import_btn = QPushButton("导入音频…")
+        self.import_btn.setObjectName("primaryButton")
+        self.import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.import_btn.setFixedWidth(140)
+        self.import_btn.clicked.connect(self.importRequested.emit)
+
+        foot = QLabel("Ctrl+O 导入 · Ctrl+R 分离")
+        foot.setObjectName("emptyFoot")
+        foot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 28, 28, 28)
+        layout.setSpacing(10)
+        layout.addStretch(1)
+        layout.addWidget(icon_label)
+        layout.addWidget(title)
+        layout.addWidget(hint)
+        layout.addSpacing(6)
+        layout.addWidget(self.import_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addSpacing(2)
+        layout.addWidget(foot)
+        layout.addStretch(1)
+
+    def paintEvent(self, event) -> None:             # noqa: N802
+        """虚线描边玻璃卡（深色调，与波形区空态同一视觉语言）。"""
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect().adjusted(14, 14, -14, -14)
+        painter.setBrush(QColor(255, 255, 255, 5))
+        painter.setPen(QPen(QColor(255, 255, 255, 30), 1, Qt.PenStyle.DashLine))
+        painter.drawRoundedRect(rect, 12, 12)
+
+
 class TrackPanel(QWidget):
     """整块轨道面板。"""
 
     trackChanged = Signal(str, float, bool, bool)     # key, gain, muted, soloed
     trackSelected = Signal(str)
+    importRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -185,46 +262,43 @@ class TrackPanel(QWidget):
         self._collapsed: set[str] = set()
 
         self.header = QWidget()
+        self.header.setObjectName("trackHeader")
         header_row = QHBoxLayout(self.header)
-        header_row.setContentsMargins(6, 4, 6, 4)
-        header_row.setSpacing(4)
-        for text, width in (("轨道", 88), ("M", 26), ("S", 26)):
+        header_row.setContentsMargins(10, 6, 10, 4)
+        header_row.setSpacing(6)
+        header_row.addSpacing(14)                     # 色块列
+        for text, width in (("轨道", 88), ("M", 24), ("S", 24)):
             label = QLabel(text)
             label.setFixedWidth(width)
-            label.setStyleSheet("color: #8b949e; font-size: 11px;")
+            label.setObjectName("panelCaption")
             header_row.addWidget(label)
         gain_label = QLabel("音量")
+        gain_label.setObjectName("panelCaption")
         gain_label.setAlignment(Qt.AlignmentFlag.AlignRight)
-        gain_label.setStyleSheet("color: #8b949e; font-size: 11px;")
         header_row.addWidget(gain_label, 1)
-        header_row.addSpacing(44)
+        header_row.addSpacing(50)                     # 数值列宽
 
         self.list_widget = QWidget()
         self.list_layout = QVBoxLayout(self.list_widget)
         self.list_layout.setContentsMargins(0, 0, 0, 0)
         self.list_layout.setSpacing(2)
         self.list_layout.addStretch(1)
+        self.list_widget.setVisible(False)   # 初始为空：显示空状态卡片
 
-        self.empty_label = QLabel(
-            "还没有分轨\n\n"
-            "点工具栏的「导入…」或按 Ctrl+O 选一首歌\n"
-            "再点「分离」或按 Ctrl+R")
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_label.setWordWrap(True)
-        self.empty_label.setStyleSheet("color: #8b949e;")
+        self.empty_state = EmptyState()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.header)
         layout.addWidget(self.list_widget, 1)
-        layout.addWidget(self.empty_label, 1)
+        layout.addWidget(self.empty_state, 1)
         self.setMinimumWidth(320)
 
     # ---------- 数据 ----------
     def set_rows(self, specs: list[RowSpec]) -> None:
         """按解析结果重建/更新行。键集合不变时只回填数值。"""
-        self.empty_label.setVisible(not specs)
+        self.empty_state.setVisible(not specs)
         self.list_widget.setVisible(bool(specs))
         keys = [s.key for s in specs]
         if keys == list(self.rows.keys()):

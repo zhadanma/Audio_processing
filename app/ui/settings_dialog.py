@@ -101,7 +101,7 @@ class SettingsDialog(QDialog):
         tip = QLabel("设置保存在本机（%LOCALAPPDATA%\\AudioProcessing\\settings.json），"
                      "不随项目移动。")
         tip.setWordWrap(True)
-        tip.setStyleSheet("color: #8b949e;")
+        tip.setStyleSheet("color: #8A93A6;")
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)

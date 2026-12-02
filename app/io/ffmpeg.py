@@ -12,8 +12,6 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.settings import default_app_dir
-
 EXE = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
 PROBE_EXE = "ffprobe.exe" if sys.platform == "win32" else "ffprobe"
 
@@ -29,10 +27,6 @@ class MediaInfo:
     sample_rate: int
     channels: int
     codec: str
-
-    @property
-    def is_stereo_44k(self) -> bool:
-        return self.sample_rate == 44100 and self.channels == 2
 
 
 def _project_root() -> Path:
@@ -108,7 +102,3 @@ def decode_to_wav(src: Path, dst: Path, manual_ffmpeg: str | None = None,
     if proc.returncode != 0 or not dst.exists():
         raise ValueError(f"音频解码失败：{proc.stderr.strip()[:300]}")
     return dst
-
-
-def default_models_dir() -> Path:
-    return default_app_dir() / "models"

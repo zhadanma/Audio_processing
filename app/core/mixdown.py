@@ -24,6 +24,7 @@ import soundfile as sf
 from app.core.mix_params import ResolvedMix
 from app.core.mixer import Mixer, MixTrack
 from app.core.stems import FileStem
+from app.io.ffmpeg import find_binary
 
 log = logging.getLogger("app.export")
 
@@ -156,6 +157,10 @@ def _render_to_file(mixer: Mixer, out_path: Path, fmt: str,
         raise ExportFailed(f"不支持的导出格式：{fmt}")
     ext, subtype, label = FORMATS[fmt]
     if subtype is None and not ffmpeg:
+        # 调用方没传时自己找一遍：内置 vendor/ffmpeg、手动路径、PATH。
+        # 否则 `export_mix(..., "mp3")` 这种直接调用会被误判成"没有 ffmpeg"。
+        ffmpeg = find_binary("ffmpeg")
+    if subtype is None and not ffmpeg:
         raise ExportFailed("未找到 ffmpeg，无法导出 MP3。")
 
     out_path = Path(out_path)
@@ -265,10 +270,10 @@ def _check_cancel(cancelled) -> None:
 _ILLEGAL_CHARS = set('<>:"/|?*') | {chr(0x5C)}      # 0x5C = 反斜杠
 
 
-def _safe_name(name: str) -> str:
+def _safe_name(name: str, fallback: str = "track") -> str:
     """去掉 Windows 文件名非法字符，空串兜底。"""
     cleaned = "".join(c for c in str(name) if c not in _ILLEGAL_CHARS).strip()
-    return cleaned or "track"
+    return cleaned or fallback
 
 
 def default_export_path(project_dir: Path, project_name: str, fmt: str,
@@ -277,5 +282,5 @@ def default_export_path(project_dir: Path, project_name: str, fmt: str,
     from datetime import datetime
     ext = FORMATS.get(fmt, (".wav",))[0]
     stamp = (when or datetime.now()).strftime("%Y%m%d-%H%M%S")
-    safe = "".join(c for c in project_name if c not in '<>:"/\\|?*').strip() or "mix"
+    safe = _safe_name(project_name, "mix")
     return Path(project_dir) / "exports" / f"{safe}_mix_{stamp}{ext}"

@@ -1,0 +1,151 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>empty-state visual</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<script src="three.min.js"></script>
+<script>
+/* 空态波纹动画（docs/08 §5）：4 条低幅度正弦叠加曲线缓慢漂移。
+   纯装饰、时间驱动，不接任何外部数据；宿主通过 __setRunning(false) 暂停。
+   首选 three.js（WebGL）；WebGL 不可用时降级为同一数学的 Canvas2D 绘制。 */
+(function () {
+  "use strict";
+
+  var POINTS = 240;
+  // 主色靛蓝为主，其余用低饱和灰蓝/灰紫做层次；透明度整体压得很低
+  var palette = [[110, 155, 255], [138, 147, 166], [159, 181, 214], [180, 166, 212]];
+  var waves = [
+    { phase: 0.0, speed: 0.10, amp: 0.170, y: 0.36, alpha: 0.30 },
+    { phase: 1.7, speed: 0.135, amp: 0.150, y: 0.12, alpha: 0.245 },
+    { phase: 3.4, speed: 0.170, amp: 0.130, y: -0.12, alpha: 0.190 },
+    { phase: 5.1, speed: 0.205, amp: 0.110, y: -0.36, alpha: 0.135 }
+  ];
+
+  function yFor(x, t, w) {
+    return w.y * 2
+      + Math.sin(x * 4.2 + t * w.speed * 9 + w.phase) * w.amp
+          * (0.65 + 0.35 * Math.sin(x * 1.2 + t * 0.6))
+      + Math.sin(x * 8.5 - t * 1.1 + w.phase * 2.1) * w.amp * 0.22;
+  }
+
+  var running = true, time = 0, clock = null;
+  function step() {
+    if (clock) { time += clock.getDelta(); } else { time += 0.016; }
+  }
+
+  function loop() {
+    if (!running) { return; }
+    step();
+    frame();
+    requestAnimationFrame(loop);
+  }
+
+  window.__setRunning = function (value) {
+    var target = !!value;
+    if (target === running) { return; }
+    running = target;
+    if (running) { if (clock) { clock.getDelta(); } loop(); }
+  };
+
+  /* ---------------- 首选：three.js（WebGL） ---------------- */
+  var useThree = false, renderer = null, scene = null, camera = null, lines = [];
+  try {
+    if (typeof THREE !== "undefined") {
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      renderer.setPixelRatio(window.devicePixelRatio || 1);
+      renderer.setClearColor(0x000000, 0);
+      document.body.appendChild(renderer.domElement);
+      scene = new THREE.Scene();
+      camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+      camera.position.z = 1;
+      for (var k = 0; k < waves.length; k++) {
+        var w = waves[k], c = palette[k];
+        var geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position",
+            new THREE.BufferAttribute(new Float32Array(POINTS * 3), 3));
+        var material = new THREE.LineBasicMaterial({
+          color: new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255),
+          transparent: true, opacity: w.alpha
+        });
+        var line = new THREE.Line(geometry, material);
+        line.position.y = w.y;
+        scene.add(line);
+        lines.push(line);
+      }
+      useThree = true;
+    }
+  } catch (err) {
+    useThree = false;   // WebGL 不可用：走 Canvas2D
+  }
+
+  function resizeThree() {
+    var w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    renderer.setSize(w, h);
+    camera.left = -w / h; camera.right = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  function frameThree() {
+    for (var k = 0; k < lines.length; k++) {
+      var pos = lines[k].geometry.attributes.position;
+      var w = waves[k];
+      for (var p = 0; p < POINTS; p++) {
+        var x = -1 + 2 * p / (POINTS - 1);
+        pos.array[p * 3] = x;
+        pos.array[p * 3 + 1] = yFor(x, time, w);
+        pos.array[p * 3 + 2] = 0;
+      }
+      pos.needsUpdate = true;
+    }
+    renderer.render(scene, camera);
+  }
+
+  /* ---------------- 降级：Canvas2D（同一数学，观感一致） ---------------- */
+  var ctx = null;
+  if (!useThree) {
+    var cv = document.createElement("canvas");
+    document.body.appendChild(cv);
+    ctx = cv.getContext("2d");
+  }
+
+  function resizeCanvas() {
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    cv.width = w * dpr; cv.height = h * dpr;
+    cv.style.width = w + "px"; cv.style.height = h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function frameCanvas() {
+    var w = window.innerWidth, h = window.innerHeight;
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 1.4;
+    for (var k = 0; k < waves.length; k++) {
+      var wv = waves[k], c = palette[k];
+      ctx.strokeStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + wv.alpha + ")";
+      ctx.beginPath();
+      for (var p = 0; p <= POINTS; p++) {
+        var x01 = p / POINTS;                       // 0..1
+        var y01 = 0.5 - yFor(x01 * 2 - 1, time, wv) / 2;   // 数据 y → 像素 y
+        var px = x01 * w, py = y01 * h;
+        if (p === 0) { ctx.moveTo(px, py); } else { ctx.lineTo(px, py); }
+      }
+      ctx.stroke();
+    }
+  }
+
+  var frame = useThree ? frameThree : frameCanvas;
+  var resize = useThree ? resizeThree : resizeCanvas;
+  window.addEventListener("resize", resize);
+  resize();
+  loop();
+})();
+</script>
+</body>
+</html>

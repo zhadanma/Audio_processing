@@ -100,8 +100,8 @@ controller.shutdown()   # 停播放、存项目、等后台任务收尾（最多
 
 | 信号 | 参数 | 何时发 | 前端应做什么 |
 |---|---|---|---|
-| `projectChanged` | `Project \| None` | 导入完成、打开项目、分离完成（任何项目树/混音结构变化） | 刷新窗口标题、项目信息、轨道树结构 |
-| `mixChanged` | `ResolvedMix \| None` | 每次 `set_track_mix`、分离完成、删除分轨、打开项目 | **重画轨道面板与波形行**（解析结果） |
+| `projectChanged` | `Project \| None` | 导入完成、打开项目、分离完成（任何项目树/混音结构变化）；**`None` = 当前项目被关闭/删除**，界面应回到空状态 | 刷新窗口标题、项目信息、轨道树结构；收到 `None` 时清空界面并禁用"分离/导出/占用" |
+| `mixChanged` | `ResolvedMix \| None` | 每次 `set_track_mix`、分离完成、删除分轨、打开项目；`None` 表示没有混音结果 | **重画轨道面板与波形行**（解析结果）；`None` 时清空轨道与波形 |
 | `progressChanged` | `float fraction, str message` | 分离进度（0~1） | 进度条 + 状态文字 |
 | `separationFinished` | `dict[str, Path]` | 分离/细分成功 | 可选：提示"6 轨已写入" |
 | `busyChanged` | `bool` | 分离或导出开始/结束 | **统一置灰/恢复全部动作按钮** |
@@ -131,6 +131,8 @@ controller.shutdown()   # 停播放、存项目、等后台任务收尾（最多
 | `import_file(path: Path) -> bool` | 成功与否 | 解码 → 统一 44.1 kHz/立体声/float32 → 建项目 → 写 `project.json`。**同步调用**，常规 1~3 s（长音频更久），建议给鼠标忙碌光标或转圈 |
 | `open_project(project_dir: Path) -> bool` | | 打开一个项目文件夹（读 `project.json`，主文件坏时自动用 `.bak`） |
 | `recent_projects() -> list[Path]` | | 最近打开（已过滤掉磁盘上不存在的） |
+| `delete_project(project_dir: Path) -> bool` | 成功与否 | **删除整个项目文件夹**：原始音频、全部分离结果、波形缓存、导出文件都在内。目录里没有 `project.json` 会被拒绝（防误删）；删的是当前项目时会先停播放、放掉文件句柄，再发 `projectChanged(None)` / `mixChanged(None)` 让界面回到空状态 |
+| `forget_recent(project_dir: Path) -> bool` | | 只从"最近打开"列表移除，**不删磁盘文件**（项目已丢失/损坏时用） |
 | `save_project() -> None` | | 立即落盘；混音改动本来就有 2 s 自动保存，这里用于"退出前/手动保存" |
 | `usage_report() -> list[UsageItem]` | | 磁盘占用清单（同步扫描目录，大项目可能卡 100~300 ms） |
 | `clear_cache() -> bool` | | 清波形缓存（安全，下次自动重建） |
@@ -551,6 +553,7 @@ controller.start_export(controller.project_store.dir / "exports", "flac",
 | `app/ui/track_panel.py` | 轨道行（名称/M/S/增益）、组行折叠、中文名映射 `STEM_LABELS` |
 | `app/ui/waveform.py` | 波形视图（位图缓存画法）+ `PeakLoader` + 播放头/循环/缩放；每轨配色 `STEM_COLORS` / `color_for()` |
 | `app/ui/export_dialog.py` | 导出参数收集（模式/格式/防削波/选轨/apply_gain） |
+| `app/ui/recent_dialog.py` | 最近项目：占用一览、打开、从列表移除、彻底删除（整目录） |
 | `app/ui/settings_dialog.py` | 设置项与音频输出设备枚举 |
 | `app/ui/selfcheck_dialog.py` / `models_dialog.py` / `usage_dialog.py` / `about_dialog.py` | 四个信息类对话框 |
 
@@ -595,6 +598,6 @@ controller.start_export(controller.project_store.dir / "exports", "flac",
 - [ ] 波形：每轨一行、共享时间轴、点击定位、播放头、A/B 高亮、Ctrl+滚轮缩放
 - [ ] 传输条：播放/暂停、停止、时间 `mm:ss / mm:ss`、进度滑块、A/B 设点、循环开关、主音量
 - [ ] 状态栏：消息、分离设备（自动/CUDA/CPU）、任务进度条（空闲隐藏）
-- [ ] 对话框：导出、设置、自检、模型状态、磁盘占用、关于
+- [ ] 对话框：导出、设置、自检、模型状态、磁盘占用、关于、最近项目管理（删除项目）
 - [ ] 首次运行自检（`settings.selfcheck_done == False` 时弹一次，完成后 `mark_selfcheck_done()`）
 - [ ] 关闭时 `controller.shutdown()` + `sd._terminate()`

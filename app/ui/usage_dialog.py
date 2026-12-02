@@ -61,7 +61,7 @@ class UsageDialog(QDialog):
         hint = QLabel("删除某个分离结果会同时删除它的分轨文件；删除鼓组细分后，"
                       "一级分离里的原鼓轨会重新参与混音。")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #8b949e;")
+        hint.setStyleSheet("color: #8A93A6;")
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText("关闭")

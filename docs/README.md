@@ -50,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1
 **跑测试 / 验证**
 
 ```powershell
-.\runtime\python\python.exe -m pytest -q                       # 152 个单元测试
+.\runtime\python\python.exe -m pytest -q                       # 183 个单元测试
 $env:QT_QPA_PLATFORM='offscreen'
 .\runtime\python\python.exe -u scripts\qa_check.py             # QA 清单（约 5 分钟）
 .\runtime\python\python.exe -u scripts\audio_device_check.py   # 声卡自检
@@ -64,12 +64,27 @@ $env:QT_QPA_PLATFORM='offscreen'
 - **M1 主体完成**（2026-12-01）：导入 → 6 轨分离 → 多轨波形 → 播放调音（音量/静音/独奏/主音量）→ 混音导出 全链路可跑
   - 播放与导出共用 `app/core/mixer.py`，同一份混音数学（试听 = 导出）
   - 导出支持 WAV 16/24-bit、FLAC、MP3（用内置 ffmpeg），带峰值防削波、进度与取消
-  - 单元测试、离屏端到端冒烟、真实声卡自检均通过（当前全量 150 个单测）
+  - 单元测试、离屏端到端冒烟、真实声卡自检均通过（当前全量 183 个单测）
+- **界面重设计**（2026-12-02）：深色玻璃质感主题（`app/ui/theme.py`）、线性图标（`app/ui/icons.py`）、
+  空态 three.js 波纹（`app/ui/visual_view.py`，WebEngine 不可用时自动降级为静态卡）；只改外观，信号接线不变
 - **尚未完成**：PyInstaller 打包 spike（M1 任务 10）、多首歌曲的人工听感验收
 
 ## 版本
 
-当前 **v0.2.0**（M1 + M2 完成，M3 进行中）。
+当前 **v0.3.0**（M1 + M2 完成，M3 收尾，界面重设计已落地）。
+
+## 2026-12-02 修复与增强
+
+- ✅ **MP3 导出**：根因是控制器只把 `settings.ffmpeg_path`（用户手动指定值）传给导出任务，
+  内置 `vendor/ffmpeg` 被误判为缺失；现在统一走 `controller.export_ffmpeg()`（内置 → 手动 → PATH）。
+  四种格式 + 逐轨导出全部实测通过（codec / 采样率 / 时长 / 码率）
+- ✅ **最近项目管理**：文件 ▸ 最近打开 ▸「管理最近项目…」——列占用、打开、从列表移除、
+  彻底删除项目文件夹（原始音频 + 全部分离结果 + 缓存 + 导出）；删当前项目后界面回到空状态
+- ✅ **代码清理**：删除未使用导入/函数（`ExportResult`、`find_binary`、`open_stem`、`touch_updated` 等），
+  合并重复的时间格式化与文件名清洗逻辑
+- ✅ **WebEngine 生命周期**：页面改为"显示时才创建 + 关闭时显式释放"，
+  消除退出时 `profile still not deleted` 警告；`AA_ShareOpenGLContexts` 改到 QApplication 创建前设置
+
 
 ## M2 进展（2026-12-01）
 

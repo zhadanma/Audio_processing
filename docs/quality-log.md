@@ -665,3 +665,47 @@ t=6.0s pos=0.19 mixer=0.21 queue=0 renderer_alive=False underruns=240
 **已改动**：自检的 CPU 提示由"约为 GPU 的 10 倍以上"改为实测口径（9 倍实时、5 分钟约 50 分钟、AMD/Intel 卡无法加速）；`docs/05-runtime.md` 补测点与限制说明。
 
 **未验证**：真正没有 NVIDIA 驱动的机器（本次用 `CUDA_VISIBLE_DEVICES=-1` 模拟，驱动仍在）；DrumSep 二级细分的 CPU 耗时（htdemucs 比 RoFormer 轻，未测）。
+
+## 2026-12-02 · MP3 导出修复、项目删除、代码清理
+
+**MP3 导出失败（用户反馈）**
+
+- 根因在控制器接线，不在编码器：`start_export()` 只把 `settings.ffmpeg_path` 传给导出任务，
+  而这个字段仅记录"用户在设置里手动指定"的路径；内置 `vendor/ffmpeg/ffmpeg.exe` 不在其中，
+  于是 `_render_to_file()` 看到 `ffmpeg=None`，直接抛"未找到 ffmpeg，无法导出 MP3"。
+  导出对话框却是用 `find_binary()` 判断的（能找到内置 ffmpeg），所以"选项在、点了失败"。
+- 修复：新增 `AppController.export_ffmpeg()`（内置 → 手动 → PATH），控制器与导出对话框共用；
+  `mixdown` 层在 `ffmpeg=None` 时也自行解析一次，避免直接调用 API 时踩同样的坑。
+- 实测（20 s 素材，控制器真实链路 + 逐轨导出）：wav16 / wav24 / flac / mp3 全部通过，
+  ffprobe 校验 codec、44.1 kHz、双声道、时长一致；MP3 文件 0.77 MB / 20 s ≈ 320 kbps。
+- 回归测试：`tests/test_export_formats.py`（4 种格式 + 无 ffmpeg 的明确报错 + 控制器解析内置 ffmpeg）。
+
+**最近项目删除**
+
+- `controller.delete_project(path)`：整目录删除（原始音频/分离结果/缓存/导出），
+  安全约束 = 必须有 `project.json`、不能是数据目录或根目录；删当前项目时先停播放、
+  `engine.shutdown()` 释放 FLAC 句柄（Windows 占用会删不掉），再发 `projectChanged(None)` /
+  `mixChanged(None)` 让界面回空状态。
+- `controller.forget_recent(path)`：只移出菜单，不动文件。
+- UI：文件 ▸ 最近打开 ▸「管理最近项目…」对话框（`app/ui/recent_dialog.py`），
+  支持多选删除、显示占用与丢失状态、二次确认。
+
+**代码清理（逐项验证后再删）**
+
+- 未使用导入：`ExportResult`（controller / export.job）、`find_binary`（main_window）、
+  `Qt`（selfcheck_dialog）、`numpy`/`QRectF`（waveform）、`socket`/`AudioEngine`（qa_check）。
+- 未使用函数：`open_stem`、`default_models_dir`、`MediaInfo.is_stereo_44k`、
+  `ProjectStore.touch_updated`、`icons.has_icon`、`user_errors.log_path_hint`。
+- 去重：`TransportBar` 的时间格式化统一走 `_fmt_time`；`default_export_path` 复用 `_safe_name`；
+  `controller._node_dir` 复用 `disk_usage.node_dir`。
+- 顺带修：主音量数值标签缺 " dB" 后缀；`AA_ShareOpenGLContexts` 在 QApplication 之后设置（无效）→ 改到之前。
+
+**WebEngine 生命周期**
+
+- 空态 three.js 页面原先在构造时就创建 `QWebEngineView`，退出时报
+  "Release of profile requested but WebEnginePage still not deleted"。
+- 改为按需创建（离屏测试环境不建）+ 关闭时 `stop()/deleteLater()`，测试与退出均无警告。
+
+**验证**
+
+- 单元测试 183 通过；e2e 冒烟 PASS；导出四格式实测 PASS。

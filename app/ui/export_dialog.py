@@ -94,7 +94,7 @@ class ExportDialog(QDialog):
         hint = QLabel("混音导出使用当前增益/静音/独奏；单轨导出按每轨各自的增益计算，"
                       "文件名自动带项目名、轨名与时间戳。")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #8b949e;")
+        hint.setStyleSheet("color: #8A93A6;")
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)

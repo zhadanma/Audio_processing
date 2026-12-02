@@ -10,37 +10,43 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QRectF, QThread, QTimer, Qt, Signal
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
-from PySide6.QtWidgets import QGraphicsPixmapItem
+from PySide6.QtWidgets import QGraphicsPixmapItem, QLabel, QVBoxLayout, QWidget
 
 from app.core.peaks import PeakEnvelope, compute_peaks_cached
+from app.ui import icons
+from app.ui.theme import TEXT_MUTED
+from app.ui.visual_view import WebVisualWidget
 
 log = logging.getLogger("app.waveform")
 
 LANE_HEIGHT = 1.0          # 每轨占用的纵向单位
 LANE_GAP = 0.22
+# 统一明度带（L≈68%）+ 相邻色相、3 个色相簇（docs/08 §3.2）：深底上温和不反差
 STEM_COLORS = {
-    "vocals": "#f2a1c0",
-    "drums": "#f0c674",
-    "bass": "#8fd3c7",
-    "guitar": "#a3b8f0",
-    "piano": "#c9a3f0",
-    "other": "#9aa0a6",
-    "kick": "#d9c27a",
-    "snare": "#e0a86b",
-    "toms": "#c9a86b",
-    "cymbals": "#b9b06b",
+    "vocals": "#D9A8B8",
+    "drums": "#C9B28E",
+    "bass": "#8FBDB4",
+    "guitar": "#9FB5D6",
+    "piano": "#B4A6D4",
+    "other": "#9AA3AD",
+    "kick": "#C9A87E",
+    "snare": "#B89A72",
+    "toms": "#A89878",
+    "cymbals": "#B0AA80",
 }
 REBUILD_DELAY_MS = 40      # 缩放/拖动时合并重建
+WAVE_BG = "#12151D"        # 与玻璃卡片底色一致（theme.BG_PANEL）
+LANE_SEP = "#232830"       # 轨间分隔
+AXIS_LINE = "#2A2F3A"
+PLAYHEAD = "#FF6B6B"
 
 
 def color_for(key: str) -> str:
     stem = key.split(":", 1)[-1]
-    return STEM_COLORS.get(stem, "#8fb0d3")
+    return STEM_COLORS.get(stem, "#8FB0D3")
 
 
 class TimeAxis(pg.AxisItem):
@@ -82,6 +88,73 @@ class PeakLoader(QThread):
             self.failed.emit(str(exc))
 
 
+class _EmptyOverlay(QWidget):
+    """波形区空状态：虚线玻璃卡 + three.js 波纹背景 + 说明文字。
+
+    WebEngine 不可用时自动降级为纯静态卡（WebVisualWidget 内部处理）。
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        # 背景层：three.js 波纹（透明底，鼠标点击穿透）
+        self.visual = WebVisualWidget(self)
+        self.visual.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents,
+                                 True)
+
+        # 前景文字层：不拦截鼠标
+        self._labels = QWidget(self)
+        self._labels.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents,
+                                  True)
+        box = QVBoxLayout(self._labels)
+        box.setContentsMargins(28, 28, 28, 28)
+        box.setSpacing(10)
+
+        icon_label = QLabel()
+        icon_label.setPixmap(
+            icons.icon("wave", 44, color=TEXT_MUTED).pixmap(44, 44))
+        icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.addStretch(1)
+        box.addWidget(icon_label)
+
+        title = QLabel("尚未加载音轨")
+        title.setObjectName("emptyTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.addWidget(title)
+
+        hint = QLabel("导入歌曲并分离后，这里显示各轨波形")
+        hint.setObjectName("emptyHint")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.addWidget(hint)
+
+        foot = QLabel("Ctrl+O 导入 · Ctrl+R 分离")
+        foot.setObjectName("emptyFoot")
+        foot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.addWidget(foot)
+        box.addStretch(1)
+        self._labels.raise_()
+
+    def resizeEvent(self, event) -> None:        # noqa: N802
+        super().resizeEvent(event)
+        inner = self.rect().adjusted(20, 20, -20, -20)
+        self.visual.setGeometry(inner)
+        self._labels.setGeometry(inner)
+
+    def paintEvent(self, event) -> None:         # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect().adjusted(12, 12, -12, -12)
+        painter.setBrush(QColor(255, 255, 255, 5))
+        painter.setPen(QPen(QColor(255, 255, 255, 30), 1, Qt.PenStyle.DashLine))
+        painter.drawRoundedRect(rect, 12, 12)
+
+    def set_running(self, running: bool) -> None:
+        self.visual.set_running(running)
+
+    def shutdown(self) -> None:
+        """关闭窗口时释放 WebEngine 页面（顺序要求见 visual_view 文档）。"""
+        self.visual.shutdown()
+
+
 class WaveformView(pg.PlotWidget):
     """多轨波形 + 播放头。"""
 
@@ -89,13 +162,16 @@ class WaveformView(pg.PlotWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent, axisItems={"bottom": TimeAxis(orientation="bottom")})
-        self.setBackground("#14161a")
-        self.showGrid(x=True, y=False, alpha=0.15)
+        self.setBackground(WAVE_BG)
+        self.showGrid(x=True, y=False, alpha=0.06)
         self.setMouseEnabled(x=True, y=False)
         self.hideButtons()
         self.getPlotItem().setMenuEnabled(False)
         self.getPlotItem().hideAxis("left")          # 纵向是轨位，不是数值
-        self.setLabel("bottom", None)
+        self.getAxis("bottom").setVisible(False)     # 空态没有时间刻度（set_tracks 时恢复）
+        bottom = self.getPlotItem().getAxis("bottom")
+        bottom.setPen(pg.mkPen(AXIS_LINE))
+        bottom.setTextPen(pg.mkPen(TEXT_MUTED))
 
         self._duration = 0.0
         self._follow = True
@@ -110,17 +186,16 @@ class WaveformView(pg.PlotWidget):
         self._wave_item.setVisible(False)
 
         self.playhead = pg.InfiniteLine(pos=0.0, angle=90, movable=True,
-                                        pen=pg.mkPen("#e5484d", width=2))
+                                        pen=pg.mkPen(PLAYHEAD, width=2))
         self.playhead.setZValue(20)
         self.addItem(self.playhead)
+        self.playhead.setVisible(False)          # 空态不显示播放头
         self.playhead.sigPositionChanged.connect(self._on_playhead_dragged)
 
         self._loop_item: pg.LinearRegionItem | None = None
 
-        self.empty_hint = pg.TextItem("导入歌曲并分离后，这里显示 6 轨波形",
-                                      color="#7c8592", anchor=(0.5, 0.5))
-        self.addItem(self.empty_hint)
-        self.empty_hint.setPos(0, 0)
+        self.empty_overlay = _EmptyOverlay(self)
+        self.empty_overlay.set_running(True)
 
         self._rebuild_timer = QTimer(self)
         self._rebuild_timer.setSingleShot(True)
@@ -136,7 +211,10 @@ class WaveformView(pg.PlotWidget):
         self._clear_lanes()
         self._tracks = list(tracks)
         self._duration = max((env.duration_s for _k, _l, env in tracks), default=0.0)
-        self.empty_hint.setVisible(not tracks)
+        self.empty_overlay.setVisible(not tracks)
+        self.empty_overlay.set_running(not tracks)
+        self.playhead.setVisible(bool(tracks))   # 空态不显示播放头
+        self.getAxis("bottom").setVisible(bool(tracks))   # 空态没有时间可标
         if not tracks:
             self._wave_item.setVisible(False)
             self.setXRange(0, 1, padding=0)
@@ -144,8 +222,8 @@ class WaveformView(pg.PlotWidget):
 
         for index, (key, label, _env) in enumerate(tracks):
             offset = -index * (LANE_HEIGHT + LANE_GAP)
-            text = pg.TextItem(f"{label}", color="#dfe6ee", anchor=(0, 0),
-                               fill=pg.mkBrush(QColor(20, 22, 26, 210)))
+            text = pg.TextItem(f"{label}", color="#D6DBE4", anchor=(0, 0),
+                               fill=pg.mkBrush(QColor(18, 21, 29, 220)))
             text.setZValue(10)
             self.addItem(text)
             self._label_items.append(text)
@@ -154,7 +232,7 @@ class WaveformView(pg.PlotWidget):
             if index:
                 sep = pg.InfiniteLine(pos=offset + LANE_HEIGHT * 0.5 + LANE_GAP / 2,
                                       angle=0, movable=False,
-                                      pen=pg.mkPen("#2a2f37", width=1))
+                                      pen=pg.mkPen(LANE_SEP, width=1))
                 sep.setZValue(0)
                 self.addItem(sep)
                 self._sep_items.append(sep)
@@ -185,6 +263,10 @@ class WaveformView(pg.PlotWidget):
 
     def resizeEvent(self, event) -> None:        # noqa: N802
         super().resizeEvent(event)
+        # pyqtgraph 会在构造期以 None 参数触发 resizeEvent，此时属性尚未就绪
+        overlay = getattr(self, "empty_overlay", None)
+        if overlay is not None:
+            overlay.setGeometry(self.rect())
         timer = getattr(self, "_rebuild_timer", None)
         if timer is not None and getattr(self, "_tracks", None):
             timer.start()
@@ -213,8 +295,14 @@ class WaveformView(pg.PlotWidget):
             amp = (LANE_HEIGHT * 0.42) / yspan * height
             base = QColor(color_for(key))
             fill = QColor(base)
-            fill.setAlpha(110)
-            pen = QPen(base.lighter(120), 1)
+            fill.setAlpha(80)
+            pen = QPen(base.lighter(115), 1)
+
+            # 轨底色带：该轨颜色 6% 的横带，压在波形之下（栅格化进同一张位图）
+            band_top = int(center + amp * 1.10)
+            band = QColor(base)
+            band.setAlpha(15)
+            painter.fillRect(0, band_top, width, max(2, int(amp * 0.16)), band)
 
             bps = env.sample_rate / max(1, env.bucket_frames)
             buckets = len(env.maxs)
@@ -282,8 +370,8 @@ class WaveformView(pg.PlotWidget):
         if self._loop_item is None:
             self._loop_item = pg.LinearRegionItem(
                 values=(start_s, end_s), movable=False,
-                brush=pg.mkBrush(88, 166, 255, 35),
-                pen=pg.mkPen(88, 166, 255, 120))
+                brush=pg.mkBrush(110, 155, 255, 30),
+                pen=pg.mkPen(110, 155, 255, 90))
             self._loop_item.setZValue(-1)
             self.addItem(self._loop_item)
         else:
@@ -342,6 +430,11 @@ class WaveformView(pg.PlotWidget):
             text.setPos(x0 + 0.004 * max(self._duration, 1.0),
                         -index * (LANE_HEIGHT + LANE_GAP) + LANE_HEIGHT * 0.44)
 
-    def closeEvent(self, event) -> None:        # noqa: N802
+    def shutdown(self) -> None:
+        """停止重建定时器并释放 WebEngine 页面（窗口关闭时调用）。"""
         self._rebuild_timer.stop()
+        self.empty_overlay.shutdown()
+
+    def closeEvent(self, event) -> None:        # noqa: N802
+        self.shutdown()
         super().closeEvent(event)

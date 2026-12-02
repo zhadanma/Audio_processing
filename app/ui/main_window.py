@@ -10,11 +10,19 @@ import math
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QKeySequence,
+    QLinearGradient,
+    QPainter,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -30,16 +38,35 @@ from PySide6.QtWidgets import (
 from app.controller import AppController
 from app.core.mix_params import ResolvedMix
 from app.core.mixdown import default_export_path
-from app.io.ffmpeg import find_binary
 from app.settings import Settings
+from app.ui import icons
 from app.ui.about_dialog import AboutDialog
 from app.ui.export_dialog import ExportDialog
 from app.ui.selfcheck_dialog import SelfcheckDialog
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.track_panel import STEM_ORDER, RowSpec, TrackPanel, label_for
 from app.ui.models_dialog import ModelsDialog
+from app.ui.recent_dialog import RecentProjectsDialog
 from app.ui.usage_dialog import UsageDialog
 from app.ui.waveform import PeakLoader, WaveformView
+
+
+class WorkspaceBackground(QWidget):
+    """中央画布：对角渐变底 + 左上角主色静态光斑（一次绘制，静止不动效）。"""
+
+    def paintEvent(self, event) -> None:            # noqa: N802
+        painter = QPainter(self)
+        rect = self.rect()
+        base = QLinearGradient(0.0, 0.0, float(rect.width()), float(rect.height()))
+        base.setColorAt(0.0, QColor("#0C0F16"))
+        base.setColorAt(0.55, QColor("#10131A"))
+        base.setColorAt(1.0, QColor("#0A0C10"))
+        painter.fillRect(rect, base)
+        glow = QRadialGradient(rect.width() * 0.28, -rect.height() * 0.12,
+                               rect.width() * 0.85)
+        glow.setColorAt(0.0, QColor(110, 155, 255, 14))
+        glow.setColorAt(1.0, QColor(110, 155, 255, 0))
+        painter.fillRect(rect, glow)
 
 
 class TransportBar(QWidget):
@@ -61,72 +88,104 @@ class TransportBar(QWidget):
         self._loop_a: float | None = None
         self._loop_b: float | None = None
 
-        self.play_btn = QPushButton("▶")
-        self.play_btn.setFixedWidth(40)
+        self.play_btn = QPushButton()
+        self.play_btn.setObjectName("playButton")
+        self.play_btn.setFixedSize(40, 40)
+        self.play_btn.setIconSize(QSize(18, 18))
+        self.play_btn.setIcon(icons.icon("play", 18, color="#FFFFFF"))
         self.play_btn.setToolTip("播放 / 暂停 (Space)")
+        self.play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.play_btn.clicked.connect(self._on_play_clicked)
 
-        self.stop_btn = QPushButton("■")
-        self.stop_btn.setFixedWidth(40)
+        self.stop_btn = QPushButton()
+        self.stop_btn.setObjectName("stopButton")
+        self.stop_btn.setFixedSize(32, 32)
+        self.stop_btn.setIconSize(QSize(13, 13))
+        self.stop_btn.setIcon(icons.icon("stop", 13, color="#C5CCDA"))
         self.stop_btn.setToolTip("停止并回到开头")
+        self.stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stop_btn.clicked.connect(self.stopRequested.emit)
 
         self.time_label = QLabel("00:00 / 00:00")
+        self.time_label.setObjectName("timeLabel")
         self.time_label.setMinimumWidth(120)
         self.time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.position = QSlider(Qt.Orientation.Horizontal)
+        self.position.setObjectName("positionSlider")
         self.position.setRange(0, 1000)
         self.position.setToolTip("点击或拖动定位")
+        self.position.setCursor(Qt.CursorShape.PointingHandCursor)
         self.position.sliderPressed.connect(self._on_slider_pressed)
         self.position.sliderReleased.connect(self._on_slider_released)
         self.position.sliderMoved.connect(self._on_slider_moved)
 
         self.loop_a_btn = QPushButton("A")
+        self.loop_a_btn.setObjectName("loopChip")
         self.loop_a_btn.setFixedWidth(28)
         self.loop_a_btn.setToolTip("把 A 点设在当前播放位置")
         self.loop_a_btn.clicked.connect(self.loopARequested.emit)
 
         self.loop_b_btn = QPushButton("B")
+        self.loop_b_btn.setObjectName("loopChip")
         self.loop_b_btn.setFixedWidth(28)
         self.loop_b_btn.setToolTip("把 B 点设在当前播放位置")
         self.loop_b_btn.clicked.connect(self.loopBRequested.emit)
 
         self.loop_btn = QPushButton("循环")
+        self.loop_btn.setObjectName("loopToggle")
         self.loop_btn.setCheckable(True)
-        self.loop_btn.setFixedWidth(52)
         self.loop_btn.setEnabled(False)
         self.loop_btn.setToolTip("在 A/B 之间循环播放")
         self.loop_btn.toggled.connect(self.loopToggled.emit)
 
         self.loop_label = QLabel("")
+        self.loop_label.setObjectName("loopRange")
         self.loop_label.setMinimumWidth(120)
 
         self.volume_label = QLabel("主音量")
+        self.volume_label.setObjectName("transportCaption")
         self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume.setObjectName("volumeSlider")
         self.volume.setRange(-600, 120)          # -60.0 dB ~ +12.0 dB（FR-305）
         self.volume.setValue(0)
         self.volume.setFixedWidth(140)
         self.volume.setToolTip("主增益（dB）")
-        self.volume.valueChanged.connect(
-            lambda v: self.masterVolumeChanged.emit(v / 10.0))
+        self.volume.valueChanged.connect(self._on_volume_changed)
+        self.volume_value = QLabel("+0.0 dB")
+        self.volume_value.setObjectName("volumeValue")
+        self.volume_value.setMinimumWidth(52)
+        self.volume_value.setAlignment(Qt.AlignmentFlag.AlignRight
+                                       | Qt.AlignmentFlag.AlignVCenter)
 
+        self.setObjectName("transportBar")
+        self.setFixedHeight(60)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(8)
         layout.addWidget(self.play_btn)
+        layout.addSpacing(2)
         layout.addWidget(self.stop_btn)
+        layout.addSpacing(6)
         layout.addWidget(self.time_label)
         layout.addWidget(self.position, 1)
+        layout.addSpacing(6)
         layout.addWidget(self.loop_a_btn)
         layout.addWidget(self.loop_b_btn)
         layout.addWidget(self.loop_btn)
         layout.addWidget(self.loop_label)
+        layout.addSpacing(6)
         layout.addWidget(self.volume_label)
         layout.addWidget(self.volume)
+        layout.addWidget(self.volume_value)
 
     # ---------- 交互 ----------
     def _on_play_clicked(self) -> None:
         self.playToggled.emit(not self._playing)
+
+    def _on_volume_changed(self, value: int) -> None:
+        self.volume_value.setText(f"{value / 10.0:+.1f} dB")
+        self.masterVolumeChanged.emit(value / 10.0)
 
     def _on_slider_pressed(self) -> None:
         self._dragging = True
@@ -143,7 +202,8 @@ class TransportBar(QWidget):
     # ---------- 状态回填 ----------
     def set_playing(self, playing: bool) -> None:
         self._playing = playing
-        self.play_btn.setText("⏸" if playing else "▶")
+        self.play_btn.setIcon(
+            icons.icon("pause" if playing else "play", 18, color="#FFFFFF"))
 
     def set_duration(self, seconds: float) -> None:
         self._duration = max(0.0, float(seconds))
@@ -164,6 +224,7 @@ class TransportBar(QWidget):
         self.volume.blockSignals(True)
         self.volume.setValue(int(round(db * 10)))
         self.volume.blockSignals(False)
+        self.volume_value.setText(f"{db:+.1f} dB")
 
     # ---------- 循环 ----------
     def set_loop_points(self, a: float | None, b: float | None) -> None:
@@ -192,8 +253,8 @@ class TransportBar(QWidget):
         return f"{int(seconds) // 60:02d}:{int(seconds) % 60:02d}"
 
     def _render_time(self, current_s: float) -> None:
-        fmt = lambda s: f"{int(s) // 60:02d}:{int(s) % 60:02d}"      # noqa: E731
-        self.time_label.setText(f"{fmt(max(0.0, current_s))} / {fmt(self._duration)}")
+        self.time_label.setText(
+            f"{self._fmt_time(max(0.0, current_s))} / {self._fmt_time(self._duration)}")
 
 
 class MainWindow(QMainWindow):
@@ -222,6 +283,10 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._maybe_first_run)
         self.statusBar().showMessage("就绪 —— 导入一首歌开始，或打开最近项目")
         self.transport.set_master_db(self.settings.master_volume_db)
+        # 控制器可能已经打开了项目（窗口晚于项目创建）：主动同步一次初始状态
+        if self.controller is not None and self.controller.project is not None:
+            self._on_project_changed(self.controller.project)
+            self._on_mix_changed(self.controller.resolved_mix())
 
     # ---------- 菜单与动作 ----------
     def _build_actions(self) -> None:
@@ -265,30 +330,46 @@ class MainWindow(QMainWindow):
         self.act_save.triggered.connect(self._on_save)
 
         self.act_quit = QAction("退出(&Q)", self)
+        self.act_quit.setIcon(icons.icon("quit"))
         self.act_quit.setShortcut("Ctrl+Q")
         self.act_quit.triggered.connect(self.close)
 
         self.act_settings = QAction("设置(&P)…", self)
+        self.act_settings.setIcon(icons.icon("settings"))
         self.act_settings.triggered.connect(self._on_settings)
 
         self.act_selfcheck = QAction("运行自检(&K)…", self)
+        self.act_selfcheck.setIcon(icons.icon("shield"))
         self.act_selfcheck.setToolTip("检查模型、ffmpeg、音频输出与计算设备")
         self.act_selfcheck.triggered.connect(self._on_selfcheck)
 
         self.act_models = QAction("模型状态(&M)…", self)
+        self.act_models.setIcon(icons.icon("cpu"))
         self.act_models.setToolTip("查看分离模型是否就绪、所在目录，并校验完整性")
         self.act_models.triggered.connect(self._on_models)
 
         self.act_usage = QAction("磁盘占用(&U)…", self)
+        self.act_usage.setIcon(icons.icon("database"))
         self.act_usage.setToolTip("查看各级分离结果占用的空间，可删除某一级")
         self.act_usage.triggered.connect(self._on_usage)
         self.act_usage.setEnabled(False)
 
         self.act_about = QAction("关于(&A)", self)
+        self.act_about.setIcon(icons.icon("info"))
         self.act_about.triggered.connect(self._on_about)
 
         self.act_zoom_fit = QAction("波形适应窗口", self)
+        self.act_zoom_fit.setIcon(icons.icon("fit"))
         self.act_zoom_fit.triggered.connect(lambda: self.waveform.zoom_to_fit())
+
+        # 工具栏按钮图标（文字保留，见 _build_toolbar）
+        self.act_import.setIcon(icons.icon("import"))
+        self.act_open.setIcon(icons.icon("folder"))
+        self.act_separate.setIcon(icons.icon("layers"))
+        self.act_drums.setIcon(icons.icon("grid"))
+        self.act_cancel.setIcon(icons.icon("cancel"))
+        self.act_save.setIcon(icons.icon("save"))
+        self.act_export.setIcon(icons.icon("export"))
 
         for action in (self.act_import, self.act_open, self.act_separate,
                        self.act_drums, self.act_cancel, self.act_save,
@@ -303,7 +384,9 @@ class MainWindow(QMainWindow):
         tb = self.addToolBar("主工具栏")
         tb.setMovable(False)
         tb.setFloatable(False)
-        tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        tb.setIconSize(QSize(16, 16))
+        # 图标 + 文字（文字按需求保留），悬停/禁用三态由 icons.py 的 QIcon 承担
+        tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for action in (self.act_import, self.act_open):
             tb.addAction(action)
         tb.addSeparator()
@@ -346,17 +429,31 @@ class MainWindow(QMainWindow):
         bar.addPermanentWidget(self.device_combo)
 
     def _build_central(self) -> None:
+        """工作区：渐变画布上放两张玻璃卡片（轨道面板 / 波形），下方传输条。"""
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setHandleWidth(6)
+
+        left_card = QFrame()
+        left_card.setObjectName("card")
+        left_layout = QVBoxLayout(left_card)
+        left_layout.setContentsMargins(4, 4, 4, 4)
         self.track_panel = TrackPanel()
+        left_layout.addWidget(self.track_panel)
+
+        right_card = QFrame()
+        right_card.setObjectName("card")
+        right_layout = QVBoxLayout(right_card)
+        right_layout.setContentsMargins(4, 4, 4, 4)
         self.waveform = WaveformView()
         self.waveform.set_follow(self.settings.follow_playhead)
         self.waveform.setMinimumWidth(520)
+        right_layout.addWidget(self.waveform)
 
-        splitter.addWidget(self.track_panel)
-        splitter.addWidget(self.waveform)
+        splitter.addWidget(left_card)
+        splitter.addWidget(right_card)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([360, 1000])
+        splitter.setSizes([380, 1000])
 
         self.transport = TransportBar()
         self.transport.playToggled.connect(self._on_play_toggled)
@@ -369,11 +466,13 @@ class MainWindow(QMainWindow):
 
         self.waveform.seekRequested.connect(self._on_seek_seconds)
         self.track_panel.trackChanged.connect(self._on_track_changed)
+        # 空状态里的"导入音频…"按钮复用现有导入流程（无新业务逻辑）
+        self.track_panel.importRequested.connect(self._on_import)
 
-        container = QWidget()
+        container = WorkspaceBackground()
         layout = QVBoxLayout(container)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
         layout.addWidget(splitter, 1)
         layout.addWidget(self.transport)
         self.setCentralWidget(container)
@@ -522,7 +621,7 @@ class MainWindow(QMainWindow):
         if not self.controller.can_export():
             self._on_error("当前没有可导出的音轨，或已有任务在进行。")
             return
-        ffmpeg = find_binary("ffmpeg", self.settings.ffmpeg_path)
+        ffmpeg = self.controller.export_ffmpeg()
         store = self.controller.project_store
         default = default_export_path(store.dir, self.controller.project.name, "wav24")
         resolved = self.controller.resolved_mix()
@@ -612,6 +711,7 @@ class MainWindow(QMainWindow):
     # ---------- 控制器的反馈 ----------
     def _on_project_changed(self, project) -> None:
         if project is None:
+            self._reset_to_empty()
             return
         self.act_separate.setEnabled(True)
         self.act_export.setEnabled(bool(project.stems))
@@ -624,8 +724,28 @@ class MainWindow(QMainWindow):
         self.transport.set_loop_points(None, None)
         self.waveform.clear_loop()
 
+    def _reset_to_empty(self) -> None:
+        """项目被关闭/删除后回到"没有项目"的状态（窗口仍可继续导入）。"""
+        self.setWindowTitle("音频分轨处理")
+        self.transport.set_duration(0.0)
+        self.transport.set_position(0.0)
+        self.transport.set_playing(False)
+        self._loop_a = self._loop_b = None
+        self.transport.set_loop_points(None, None)
+        self.waveform.clear_loop()
+        self.waveform.set_tracks([])
+        self.track_panel.set_rows([])
+        self._peaks_key = None
+        for action in (self.act_separate, self.act_export, self.act_usage,
+                       self.act_drums):
+            action.setEnabled(False)
+
     def _on_mix_changed(self, resolved: ResolvedMix | None) -> None:
         if resolved is None:
+            self.track_panel.set_rows([])
+            self.waveform.set_tracks([])
+            self._peaks_key = None
+            self.act_export.setEnabled(False)
             return
         rows = self._track_rows(resolved)
         self.track_panel.set_rows(rows)
@@ -710,6 +830,8 @@ class MainWindow(QMainWindow):
         self.act_cancel.setEnabled(busy)
         self.act_import.setEnabled(not busy)
         self.act_open.setEnabled(not busy)
+        can_export = self.controller is not None and self.controller.can_export()
+        self.act_export.setEnabled(not busy and can_export)
         if busy:
             self.act_drums.setEnabled(False)
             self.progress.setValue(0)
@@ -816,11 +938,28 @@ class MainWindow(QMainWindow):
         if not recents:
             action = self.recent_menu.addAction("（暂无）")
             action.setEnabled(False)
-            return
         for path in recents[:10]:
             action = self.recent_menu.addAction(path.name)
             action.setToolTip(str(path))
             action.triggered.connect(lambda _checked=False, p=path: self._open_recent(p))
+        self.recent_menu.addSeparator()
+        manage = self.recent_menu.addAction("管理最近项目…")
+        manage.setStatusTip("查看占用、从列表移除，或删除项目文件夹（含全部分离音频）")
+        manage.triggered.connect(self._on_recent_manager)
+
+    def _on_recent_manager(self) -> None:
+        if self.controller is None:
+            return
+        current = (self.controller.project_store.dir
+                   if self.controller.project_store is not None else None)
+        dialog = RecentProjectsDialog(
+            paths_fn=lambda: [Path(p) for p in self.controller.settings.recent_projects],
+            current_dir=current,
+            delete_fn=self.controller.delete_project,
+            forget_fn=self.controller.forget_recent,
+            open_fn=self.controller.open_project,
+            parent=self)
+        dialog.exec()
 
     def _open_recent(self, path: Path) -> None:
         if self.controller is not None:
@@ -833,4 +972,7 @@ class MainWindow(QMainWindow):
         if self._peaks_loader is not None and self._peaks_loader.isRunning():
             self._peaks_loader.requestInterruption()
             self._peaks_loader.wait(2000)
+        # 子控件不会自动收到 closeEvent：显式释放 WebEngine 页面，
+        # 否则退出时 QtWebEngine 会报 "profile still not deleted"
+        self.waveform.shutdown()
         super().closeEvent(event)

@@ -1,4 +1,4 @@
-"""把底层异常翻译成"原因 + 建议动作"的用户提示（FR-801）。
+﻿"""把底层异常翻译成"原因 + 建议动作"的用户提示（FR-801）。
 
 原则：用户看到的文案要能指导下一步操作，而不是 traceback 或英文报错。
 原始异常仍然完整写进日志，方便排查。
@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import errno
 import logging
-from pathlib import Path
 
 from app.io.ffmpeg import FFmpegMissing
 from app.separation.errors import ModelUnavailable, SeparationCancelled
@@ -76,6 +75,3 @@ def friendly_failure(message: str) -> str:
         return f"找不到所需文件：{message[:300]}"
     return message
 
-
-def log_path_hint(app_dir: Path) -> str:
-    return str(Path(app_dir) / "logs" / "app.log")

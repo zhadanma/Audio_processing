@@ -15,11 +15,19 @@ from logging.handlers import RotatingFileHandler
 # pyqtgraph 默认会按已安装的绑定自动选择；显式指定避免与 QtWebEngine 之类冲突
 os.environ.setdefault("PYQTGRAPH_QT_LIB", "PySide6")
 
-from PySide6.QtWidgets import QApplication, QMessageBox   # noqa: E402
+from PySide6.QtCore import Qt                                        # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox              # noqa: E402
 
-from app.controller import AppController
-from app.settings import SettingsStore, resolve_app_dir
-from app.ui.main_window import MainWindow
+# QtWebEngine（空态 three.js 动画用）必须在 QApplication 之前导入；不可用时静默降级
+try:
+    from PySide6.QtWebEngineWidgets import QWebEngineView            # noqa: F401,E402
+except Exception:
+    pass
+
+from app.controller import AppController                             # noqa: E402
+from app.settings import SettingsStore, resolve_app_dir              # noqa: E402
+from app.ui.theme import apply_theme                                 # noqa: E402
+from app.ui.main_window import MainWindow                            # noqa: E402
 
 LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
@@ -60,7 +68,10 @@ def main() -> int:
     if used_fallback:
         logger.warning("默认数据目录不可写，已退到 %s", app_dir)
 
+    # AA_ShareOpenGLContexts 必须在 QApplication 创建**之前**设置，否则对 WebEngine 无效
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
+    apply_theme(app)   # Fusion + 深色 Palette + 全局 QSS（纯观感，无逻辑）
     app.setApplicationName("音频分轨处理")
     app.setOrganizationName("AudioProcessing")
     install_exception_hook(logger)

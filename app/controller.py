@@ -10,17 +10,18 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 
 from app.core.audio_engine import AudioEngine
-from app.core.disk_usage import UsageItem, dir_size, project_usage
+from app.core.disk_usage import UsageItem, dir_size, node_dir, project_usage
 from app.core.mix_params import ResolvedMix, resolve_mix, update_track_mix
-from app.core.mixdown import ExportResult
 from app.core.selfcheck import CheckResult, run_selfcheck
 from app.export.job import ExportJob
+from app.io.ffmpeg import find_binary
 from app.io.importer import import_audio, long_audio_hint
 from app.project.project_store import ProjectError, ProjectStore
 from app.project.schema import MixState, Project, SourceInfo, StemNode
@@ -356,6 +357,15 @@ class AppController(QObject):
         self.projectChanged.emit(self.project)
 
     # ---------- 导出 ----------
+    def export_ffmpeg(self) -> Path | None:
+        """导出用的 ffmpeg：内置目录 → 设置里的手动路径 → PATH，三处依次找。
+
+        单独抽出来是因为 `settings.ffmpeg_path` 只记"用户手动指定"的值：内置
+        ffmpeg 或 PATH 里的 ffmpeg 不会写进设置，直接把它传给导出任务会误判
+        "未找到 ffmpeg"（MP3 无法导出的根因）。
+        """
+        return find_binary("ffmpeg", self.settings.ffmpeg_path)
+
     def can_export(self) -> bool:
         return bool(self._resolved and self._resolved.tracks) and not self._is_busy()
 
@@ -373,7 +383,7 @@ class AppController(QObject):
             self.errorOccurred.emit("已有任务在进行中。")
             return False
         self.pause()
-        ffmpeg = self.settings.ffmpeg_path
+        ffmpeg = self.export_ffmpeg()
         self.export_job = ExportJob(
             self._resolved, out_path, fmt, normalize_peak, ffmpeg=ffmpeg,
             stem_keys=stem_keys, apply_gain=apply_gain,
@@ -446,6 +456,68 @@ class AppController(QObject):
             if (path / "project.json").exists():
                 out.append(path)
         return out
+
+    def forget_recent(self, project_dir: Path) -> bool:
+        """只从"最近打开"里移除，不动磁盘文件（用于丢失/损坏的项目）。"""
+        target = os.path.normcase(str(Path(project_dir)))
+        remaining = [p for p in self.settings.recent_projects
+                     if os.path.normcase(p) != target]
+        if len(remaining) == len(self.settings.recent_projects):
+            return False
+        self.settings.recent_projects = remaining
+        self._save_settings()
+        return True
+
+    def delete_project(self, project_dir: Path) -> bool:
+        """删除一个项目文件夹（原始音频 + 全部分离结果 + 缓存 + 导出）。
+
+        安全约束：目录里必须有 `project.json`（避免误删任意文件夹），且不能是
+        数据目录本身。删除的是当前打开的项目时，会先停播放、放掉文件句柄
+        （Windows 上文件被占用会删不掉），再清空内存状态并通知界面回到空状态。
+        """
+        if self._is_busy():
+            self.errorOccurred.emit("有任务在进行中，请稍后再删除项目。")
+            return False
+        target = Path(project_dir).expanduser()
+        try:
+            target = target.resolve()
+        except OSError as exc:
+            self.errorOccurred.emit(f"无法定位项目目录：{exc}")
+            return False
+        if not (target / "project.json").exists():
+            self.errorOccurred.emit(f"这不是一个项目文件夹（缺少 project.json）：\n{target}")
+            return False
+        app_dir = self.store.app_dir.resolve()
+        if target == app_dir or target.parent == target:
+            self.errorOccurred.emit("拒绝删除应用数据目录或磁盘根目录。")
+            return False
+
+        is_current = (self.project_store is not None
+                      and os.path.normcase(str(self.project_store.dir))
+                      == os.path.normcase(str(target)))
+        size, files = dir_size(target)
+        if is_current:
+            self._save_timer.stop()
+            self.stop()
+            self.engine.shutdown()          # 释放 FLAC 句柄，否则 Windows 无法删除
+
+        try:
+            shutil.rmtree(target)
+        except OSError as exc:
+            log.warning("删除项目失败：%s", exc)
+            self.errorOccurred.emit(f"删除项目失败：\n{friendly_error(exc)}")
+            return False
+
+        self.forget_recent(target)
+        if is_current:
+            self.project = None
+            self.project_store = None
+            self._resolved = None
+            self.projectChanged.emit(None)
+            self.mixChanged.emit(None)
+        self.statusChanged.emit(
+            f"已删除项目 {target.name}：释放 {size / (1024 * 1024):.1f} MB，{files} 个文件")
+        return True
 
     # ---------- 模型状态（FR-207 / FR-702） ----------
     def model_report(self) -> list[ModelStatus]:
@@ -582,9 +654,8 @@ class AppController(QObject):
         return out
 
     def _node_dir(self, node: StemNode) -> Path:
-        for rel in node.files.values():
-            return (self.project_store.dir / rel).parent
-        return self.project_store.dir / "stems"
+        assert self.project_store is not None
+        return node_dir(self.project_store.dir, node)
 
     def _delete_tree(self, path: Path) -> int:
         """删除项目内的一棵目录树，返回释放的字节数（越界一律拒绝）。"""

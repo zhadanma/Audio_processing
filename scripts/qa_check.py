@@ -1,4 +1,4 @@
-"""QA 清单自动化（开发计划 §4.2）：能自动跑的项全部跑一遍，其余的给出结论与理由。
+﻿"""QA 清单自动化（开发计划 §4.2）：能自动跑的项全部跑一遍，其余的给出结论与理由。
 
 用法（离屏，不需要人工点）：
     $env:QT_QPA_PLATFORM='offscreen'
@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -30,7 +29,6 @@ from PySide6.QtCore import QEventLoop, QTimer   # noqa: E402
 from PySide6.QtWidgets import QApplication      # noqa: E402
 
 from app.controller import AppController        # noqa: E402
-from app.core.audio_engine import AudioEngine   # noqa: E402
 from app.core.mix_params import leaf_key, resolve_mix, update_track_mix   # noqa: E402
 from app.core.mixdown import export_mix, export_stem   # noqa: E402
 from app.io.importer import import_audio        # noqa: E402
@@ -532,3 +530,4 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))
+

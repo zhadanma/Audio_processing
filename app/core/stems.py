@@ -90,7 +90,3 @@ class ArrayStem:
 
     def close(self) -> None:
         pass
-
-
-def open_stem(path: Path | str) -> StemSource:
-    return FileStem(path)

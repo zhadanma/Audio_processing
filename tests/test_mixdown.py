@@ -120,9 +120,11 @@ def test_default_export_path_uses_exports_dir_and_timestamp(tmp_path):
     assert p.name == "我的歌  01_mix_20261201-090507.flac"
 
 
-def test_mp3_without_ffmpeg_is_rejected(tmp_path):
+def test_mp3_without_ffmpeg_is_rejected(tmp_path, monkeypatch):
+    """真找不到 ffmpeg 时给出明确错误（内置/手动/PATH 都没有）。"""
     project, pdir = make_project(tmp_path, {"vocals": 0.3})
     from app.core.mixdown import ExportFailed
+    monkeypatch.setattr("app.core.mixdown.find_binary", lambda name: None)
     with pytest.raises(ExportFailed):
         export_mix(resolve_mix(project, pdir), tmp_path / "mix.mp3", "mp3", ffmpeg=None)
 
