@@ -207,8 +207,8 @@ class TrackPanel(QWidget):
 
         self.empty_label = QLabel(
             "还没有分轨\n\n"
-            "文件 ▸ 导入音频…（Ctrl+O）\n"
-            "项目 ▸ 分离（Ctrl+R）")
+            "点工具栏的「导入…」或按 Ctrl+O 选一首歌\n"
+            "再点「分离」或按 Ctrl+R")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
         self.empty_label.setStyleSheet("color: #8b949e;")

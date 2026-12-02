@@ -212,6 +212,7 @@ class MainWindow(QMainWindow):
         self.resize(1360, 840)
 
         self._build_actions()
+        self._build_toolbar()
         self._build_status_widgets()
         self._build_central()
         self._build_menu()
@@ -224,36 +225,43 @@ class MainWindow(QMainWindow):
 
     # ---------- 菜单与动作 ----------
     def _build_actions(self) -> None:
-        self.act_import = QAction("导入(&I)…", self)
+        # 这 7 个动作只出现在工具栏（按钮），菜单里不再重复；因此文字是按钮文案，
+        # 不带 &助记符，快捷键写进 tooltip 与 statusTip。
+        self.act_import = QAction("导入…", self)
         self.act_import.setShortcut(QKeySequence.StandardKey.Open)
+        self.act_import.setToolTip("导入音频文件（Ctrl+O）")
         self.act_import.triggered.connect(self._on_import)
 
-        self.act_open = QAction("打开项目(&O)…", self)
+        self.act_open = QAction("打开项目…", self)
+        self.act_open.setToolTip("打开已有项目文件夹")
         self.act_open.triggered.connect(self._on_open_project)
 
-        self.act_separate = QAction("分离(&R)", self)
+        self.act_separate = QAction("分离", self)
         self.act_separate.setShortcut("Ctrl+R")
-        self.act_separate.setToolTip("用 6 轨 BS-RoFormer 分离当前项目")
+        self.act_separate.setToolTip("用 6 轨 BS-RoFormer 分离当前项目（Ctrl+R）")
         self.act_separate.triggered.connect(self._on_separate)
         self.act_separate.setEnabled(False)
 
         self.act_cancel = QAction("取消任务", self)
+        self.act_cancel.setToolTip("取消正在进行的分离或导出")
         self.act_cancel.triggered.connect(self._on_cancel)
         self.act_cancel.setEnabled(False)
 
-        self.act_drums = QAction("鼓组细分(&D)", self)
+        self.act_drums = QAction("鼓组细分", self)
         self.act_drums.setShortcut("Ctrl+D")
-        self.act_drums.setToolTip("用 DrumSep 把鼓轨拆成 底鼓/军鼓/嗵鼓/镲片")
+        self.act_drums.setToolTip("用 DrumSep 把鼓轨拆成 底鼓/军鼓/嗵鼓/镲片（Ctrl+D）")
         self.act_drums.triggered.connect(self._on_separate_drums)
         self.act_drums.setEnabled(False)
 
-        self.act_export = QAction("导出混音(&E)…", self)
+        self.act_export = QAction("导出混音…", self)
         self.act_export.setShortcut("Ctrl+E")
+        self.act_export.setToolTip("导出混音或分轨（Ctrl+E）")
         self.act_export.triggered.connect(self._on_export)
         self.act_export.setEnabled(False)
 
-        self.act_save = QAction("保存项目(&S)", self)
+        self.act_save = QAction("保存", self)
         self.act_save.setShortcut(QKeySequence.StandardKey.Save)
+        self.act_save.setToolTip("保存项目（Ctrl+S）")
         self.act_save.triggered.connect(self._on_save)
 
         self.act_quit = QAction("退出(&Q)", self)
@@ -282,23 +290,34 @@ class MainWindow(QMainWindow):
         self.act_zoom_fit = QAction("波形适应窗口", self)
         self.act_zoom_fit.triggered.connect(lambda: self.waveform.zoom_to_fit())
 
-        # 没有工具栏后，菜单项悬停时的状态栏提示就是唯一的"可发现性"补充
-        for action, tip in (
-            (self.act_import, "导入音频文件（Ctrl+O）"),
-            (self.act_open, "打开已有项目文件夹"),
-            (self.act_separate, "用 6 轨 RoFormer 分离当前歌曲（Ctrl+R）"),
-            (self.act_drums, "把鼓轨拆成 底鼓/军鼓/嗵鼓/镲片（Ctrl+D）"),
-            (self.act_save, "保存项目（Ctrl+S）"),
-            (self.act_export, "导出混音或分轨（Ctrl+E）"),
-            (self.act_cancel, "取消正在进行的分离或导出"),
-        ):
-            action.setStatusTip(tip)
+        for action in (self.act_import, self.act_open, self.act_separate,
+                       self.act_drums, self.act_cancel, self.act_save,
+                       self.act_export):
+            action.setStatusTip(action.toolTip())
+
+    def _build_toolbar(self) -> None:
+        """工具栏：应用的全部功能按钮（菜单里不重复出现）。
+
+        分组：导入/打开 ｜ 分离/鼓组细分/取消 ｜ 保存/导出。
+        """
+        tb = self.addToolBar("主工具栏")
+        tb.setMovable(False)
+        tb.setFloatable(False)
+        tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        for action in (self.act_import, self.act_open):
+            tb.addAction(action)
+        tb.addSeparator()
+        for action in (self.act_separate, self.act_drums, self.act_cancel):
+            tb.addAction(action)
+        tb.addSeparator()
+        for action in (self.act_save, self.act_export):
+            tb.addAction(action)
 
     def _build_status_widgets(self) -> None:
         """状态栏右侧常驻控件：分离设备与任务进度。
 
-        这两个控件原先和菜单项一起摆在顶部工具栏里，一整行按钮和菜单栏完全重复；
-        顶部只留菜单后，"设备/进度"这类状态信息按 Qt 惯例放到状态栏。
+        工具栏只放"动作"按钮；设备与进度属于状态信息，放状态栏，
+        既不和按钮抢位置，也不会像以前那样在工具栏里再出现一次。
         """
         bar = self.statusBar()
 
@@ -360,25 +379,19 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(container)
 
     def _build_menu(self) -> None:
+        """菜单只放"没有按钮"的命令。
+
+        7 个功能按钮已在工具栏上，菜单里不再重复；这样同一个命令全界面只有一份
+        入口，不会出现两行做同一件事。
+        """
         mb = self.menuBar()
         m_file = mb.addMenu("文件(&F)")
-        m_file.addAction(self.act_import)
-        m_file.addAction(self.act_open)
+        self.recent_menu = m_file.addMenu("最近打开")
+        self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         m_file.addSeparator()
-        m_file.addAction(self.act_save)
-        m_file.addAction(self.act_export)
+        m_file.addAction(self.act_usage)
         m_file.addSeparator()
         m_file.addAction(self.act_quit)
-
-        m_project = mb.addMenu("项目(&P)")
-        m_project.addAction(self.act_separate)
-        m_project.addAction(self.act_drums)
-        m_project.addAction(self.act_cancel)
-        m_project.addSeparator()
-        m_project.addAction(self.act_usage)
-        m_project.addSeparator()
-        self.recent_menu = m_project.addMenu("最近打开")
-        self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
 
         m_view = mb.addMenu("视图(&V)")
         m_view.addAction(self.act_zoom_fit)

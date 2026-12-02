@@ -1,7 +1,7 @@
-"""主窗口布局回归：顶部只能有一行（菜单栏），命令不得重复成工具栏。
+"""主窗口布局回归：功能按钮都在工具栏，同一个命令不在菜单里重复一份。
 
-之前顶部是"菜单栏 + 工具栏"两行，工具栏里 7 个按钮与菜单项完全重复；
-用户反馈后改为菜单唯一入口，设备/进度挪到状态栏。这里守住这个结构。
+历史：顶部原本是"菜单栏 + 工具栏"两行，两边放了同样的 7 个命令；现在按钮只留在
+工具栏，菜单只放没有按钮的命令（最近打开 / 磁盘占用 / 视图 / 设置 / 帮助）。
 """
 from __future__ import annotations
 
@@ -15,23 +15,42 @@ def _build() -> MainWindow:
     return MainWindow(Settings(), None)
 
 
-def test_no_toolbar_duplicating_menus(qapp):
+def _menu_actions(window: MainWindow) -> set:
+    return {action for menu in window.menuBar().findChildren(QMenu)
+            for action in menu.actions()}
+
+
+def _toolbar_actions(window: MainWindow) -> set:
+    return {action for bar in window.findChildren(QToolBar)
+            for action in bar.actions() if action.text()}
+
+
+def test_toolbar_has_every_function_button(qapp):
     window = _build()
     try:
-        assert window.findChildren(QToolBar) == []
+        expected = {window.act_import, window.act_open, window.act_separate,
+                    window.act_drums, window.act_cancel, window.act_save,
+                    window.act_export}
+        assert _toolbar_actions(window) == expected
     finally:
         window.close()
 
 
-def test_every_command_is_reachable_from_a_menu(qapp):
+def test_no_command_appears_both_in_toolbar_and_menu(qapp):
     window = _build()
     try:
-        menu_actions = {action for menu in window.menuBar().findChildren(QMenu)
-                        for action in menu.actions()}
-        for action in (window.act_import, window.act_open, window.act_separate,
-                       window.act_drums, window.act_cancel, window.act_save,
-                       window.act_export, window.act_settings,
-                       window.act_models, window.act_usage, window.act_about):
+        assert _toolbar_actions(window) & _menu_actions(window) == set()
+    finally:
+        window.close()
+
+
+def test_menu_still_reaches_commands_without_buttons(qapp):
+    window = _build()
+    try:
+        menu_actions = _menu_actions(window)
+        for action in (window.act_usage, window.act_selfcheck, window.act_models,
+                       window.act_settings, window.act_about, window.act_quit,
+                       window.act_zoom_fit):
             assert action in menu_actions, f"{action.text()} 没有出现在任何菜单里"
     finally:
         window.close()

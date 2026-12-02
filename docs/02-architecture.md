@@ -123,7 +123,7 @@ Audio_processing/
 ├── app/
 │   ├── main.py                    # 入口：QApplication、DPI、全局异常钩子
 │   ├── ui/
-│   │   ├── main_window.py         # 主窗口、菜单、状态栏、模块总装
+│   │   ├── main_window.py         # 主窗口、菜单、工具栏、状态栏、模块总装
 │   │   ├── track_tree.py          # 轨道树（组/子轨、M/S、增益滑杆）
 │   │   ├── waveform_view.py       # 多轨波形、播放头、缩放、跟随滚动
 │   │   ├── transport_bar.py       # 播放/暂停/停止/定位/主音量
