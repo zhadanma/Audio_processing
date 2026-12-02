@@ -98,7 +98,8 @@ def _check_gpu() -> CheckResult:
     if exe is None:
         return CheckResult("gpu", "计算设备", LEVEL_WARN,
                            "未检测到 NVIDIA GPU，将使用 CPU",
-                           "CPU 分离可行但慢很多（约为 GPU 的 10 倍以上）。")
+                           "CPU 分离可用但慢得多：实测约 9 倍实时（16 核），"
+                           "5 分钟的歌约 50 分钟；AMD/Intel 显卡无法加速。")
     try:
         proc = subprocess.run(
             [exe, "--query-gpu=name,memory.total", "--format=csv,noheader"],

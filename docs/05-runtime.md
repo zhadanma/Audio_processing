@@ -127,9 +127,11 @@ git clone https://github.com/ZFTurbo/Music-Source-Separation-Training.git vendor
 | Qt | PySide6 6.12.0 / pyqtgraph 0.14.0 |
 | ffmpeg | 静态 LGPL 构建，`vendor/ffmpeg/`（见 §3.3） |
 | 端到端验证 | 90 s 片段：6 轨分离 27.5 s / 峰值 3523 MB，全程未使用项目外文件 |
+| 无 GPU（纯 CPU） | 30 s 片段 272.6 s（**9.1× 实时**）/ 峰值 3534 MB（Ryzen 9 7940HX 16 核，`--force_cpu`）；`device=auto` 在无 CUDA 的设备上自动落到 CPU 已验证 |
 
 ## 6. 已知限制
 
 - embeddable 包不含 `tkinter`、`venv`、`pip`（pip 需按 §3.2A 引导）。
 - 体积约 5 GB，其中 torch 占 2.9 GB；若只需 CPU 推理可换 CPU wheel 大幅瘦身。
+- **无 NVIDIA 显卡时只有 CPU 一条路**：实测约 9 倍实时（5.7 分钟的歌约 50 分钟），比 RTX 4060 慢约 40 倍；AMD / Intel 显卡与 Apple MPS 都不在这套栈的加速路径内（MSST 只认 CUDA / MPS，DirectML 不可用）。内置 torch 是 cu130 版，纯 CPU 机器上 `import torch` 与推理均正常，只是这 2.9 GB CUDA 库全部闲置（CUDA 库为惰性加载，不依赖显卡驱动）。
 - `vendor/msst` 是第三方 git 克隆，升级前需重跑质量基线（见 quality-log）。

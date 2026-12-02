@@ -645,3 +645,23 @@ t=6.0s pos=0.19 mixer=0.21 queue=0 renderer_alive=False underruns=240
 - 整首歌（340 s、6 轨）带窗口播放：`pos` 正常推进、`underruns=0`、`restarts=0`；从 0 s 与 200 s 起播都正常。
 - 波形重绘：340 s 素材 4.5 ms/次，600 s 素材 5.2 ms/次（原 336/592 ms）。
 - 单元测试 162 通过（新增 `test_waveform.py` 4 个，其中一个以 60 ms 上限守住回归）；QA 13 项 PASS；e2e 冒烟 PASS。
+
+## 2026-12-02 · 无 NVIDIA 显卡的可用性实测（纯 CPU 分离）
+
+**问题**：文档与自检只说"无 GPU 可用但慢"，从未实测 CPU 路径能否跑通、到底慢多少。
+
+**代码路径**（`app/separation/adapters/msst.py`）：`device=cpu` → 追加 `--force_cpu`；`auto` / `cuda` → 追加 `--device_ids 0`，实际设备由 `vendor/msst/inference.py:198-206` 决定：`--force_cpu` → cpu，`torch.cuda.is_available()` → cuda，`torch.backends.mps.is_available()` → mps，否则 cpu。推理本身没有 CUDA 硬编码（`torch.cuda.amp.autocast(enabled=use_amp)` 在无 CUDA 时自动关闭并告警），所以纯 CPU 机器**不需要改代码或改设置**。
+
+**实测**（Ryzen 9 7940HX / 16 核 32 线程 / 15 GB RAM；同机 RTX 4060 Laptop 作对照，单曲 6 轨 BS-RoFormer）
+
+| 场景 | 素材 | 耗时 | 实时倍数 | 峰值内存 |
+|---|---|---|---|---|
+| 强制 CPU（`--force_cpu`） | 30 s | 272.6 s | **9.1×** | 3534 MB |
+| `auto` + `CUDA_VISIBLE_DEVICES=-1`（模拟无 N 卡） | 10 s | 81.8 s | 8.2× | 3290 MB |
+| CUDA（M0 基线） | 340 s | 72.0 s | 0.21× | 4886 MB |
+
+结论：CPU 比这块移动卡慢约 40 倍；5.7 分钟的歌在 CPU 上约 51 分钟，4 分钟的歌约 36 分钟。峰值内存 3.3~3.5 GB（短素材），整首歌还要再加约 1.2 GB 整曲累加器，8 GB 内存的机器能跑但偏紧。
+
+**已改动**：自检的 CPU 提示由"约为 GPU 的 10 倍以上"改为实测口径（9 倍实时、5 分钟约 50 分钟、AMD/Intel 卡无法加速）；`docs/05-runtime.md` 补测点与限制说明。
+
+**未验证**：真正没有 NVIDIA 驱动的机器（本次用 `CUDA_VISIBLE_DEVICES=-1` 模拟，驱动仍在）；DrumSep 二级细分的 CPU 耗时（htdemucs 比 RoFormer 轻，未测）。
