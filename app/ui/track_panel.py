@@ -205,16 +205,20 @@ class TrackPanel(QWidget):
         self.list_layout.setSpacing(2)
         self.list_layout.addStretch(1)
 
-        self.empty_label = QLabel("导入并分离后，这里出现 6 条轨道")
+        self.empty_label = QLabel(
+            "还没有分轨\n\n"
+            "文件 ▸ 导入音频…（Ctrl+O）\n"
+            "项目 ▸ 分离（Ctrl+R）")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
+        self.empty_label.setStyleSheet("color: #8b949e;")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.header)
         layout.addWidget(self.list_widget, 1)
-        layout.addWidget(self.empty_label)
+        layout.addWidget(self.empty_label, 1)
         self.setMinimumWidth(320)
 
     # ---------- 数据 ----------

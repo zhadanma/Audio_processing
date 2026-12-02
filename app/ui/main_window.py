@@ -1,4 +1,4 @@
-"""主窗口：菜单 / 工具栏 / 轨道面板 / 波形视图 / 传输条。
+"""主窗口：菜单 / 状态栏 / 轨道面板 / 波形视图 / 传输条。
 
 M1 的闭环：导入 → 分离 → 调音（M/S/增益）→ 试听 → 导出。
 界面只负责把用户动作转给 `AppController`，再按信号回填状态；
@@ -212,7 +212,7 @@ class MainWindow(QMainWindow):
         self.resize(1360, 840)
 
         self._build_actions()
-        self._build_toolbar()
+        self._build_status_widgets()
         self._build_central()
         self._build_menu()
         self._build_shortcuts()
@@ -282,37 +282,49 @@ class MainWindow(QMainWindow):
         self.act_zoom_fit = QAction("波形适应窗口", self)
         self.act_zoom_fit.triggered.connect(lambda: self.waveform.zoom_to_fit())
 
-    def _build_toolbar(self) -> None:
-        tb = self.addToolBar("主工具栏")
-        tb.setMovable(False)
-        tb.addAction(self.act_import)
-        tb.addAction(self.act_open)
-        tb.addAction(self.act_separate)
-        tb.addAction(self.act_drums)
-        tb.addAction(self.act_cancel)
-        tb.addSeparator()
-        tb.addAction(self.act_save)
-        tb.addAction(self.act_export)
-        tb.addSeparator()
+        # 没有工具栏后，菜单项悬停时的状态栏提示就是唯一的"可发现性"补充
+        for action, tip in (
+            (self.act_import, "导入音频文件（Ctrl+O）"),
+            (self.act_open, "打开已有项目文件夹"),
+            (self.act_separate, "用 6 轨 RoFormer 分离当前歌曲（Ctrl+R）"),
+            (self.act_drums, "把鼓轨拆成 底鼓/军鼓/嗵鼓/镲片（Ctrl+D）"),
+            (self.act_save, "保存项目（Ctrl+S）"),
+            (self.act_export, "导出混音或分轨（Ctrl+E）"),
+            (self.act_cancel, "取消正在进行的分离或导出"),
+        ):
+            action.setStatusTip(tip)
 
-        tb.addWidget(QLabel(" 分离设备 "))
+    def _build_status_widgets(self) -> None:
+        """状态栏右侧常驻控件：分离设备与任务进度。
+
+        这两个控件原先和菜单项一起摆在顶部工具栏里，一整行按钮和菜单栏完全重复；
+        顶部只留菜单后，"设备/进度"这类状态信息按 Qt 惯例放到状态栏。
+        """
+        bar = self.statusBar()
+
+        self.device_label = QLabel("分离设备")
         self.device_combo = QComboBox()
         self.device_combo.addItem("自动", "auto")
         self.device_combo.addItem("CUDA", "cuda")
         self.device_combo.addItem("CPU", "cpu")
         index = self.device_combo.findData(self.settings.device)
         self.device_combo.setCurrentIndex(max(0, index))
+        self.device_combo.setToolTip("分离计算设备：自动（有 NVIDIA 显卡时用 CUDA）")
         self.device_combo.currentIndexChanged.connect(self._on_device_changed)
-        tb.addWidget(self.device_combo)
-        tb.addSeparator()
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.progress.setFixedWidth(220)
+        self.progress.setFixedWidth(200)
+        self.progress.setMaximumHeight(18)
         self.progress.setFormat("%p%")
+        self.progress.setToolTip("当前任务进度")
         self.progress.hide()             # 空闲时不占视觉噪音
-        tb.addWidget(self.progress)
+
+        # 进度条放在设备控件左边：任务结束时它隐藏，右侧控件不会左右跳动
+        bar.addPermanentWidget(self.progress)
+        bar.addPermanentWidget(self.device_label)
+        bar.addPermanentWidget(self.device_combo)
 
     def _build_central(self) -> None:
         splitter = QSplitter(Qt.Orientation.Horizontal)
