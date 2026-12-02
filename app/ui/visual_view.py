@@ -17,8 +17,8 @@ import logging
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QEvent, Qt, QUrl
+from PySide6.QtWidgets import QApplication, QWidget
 
 log = logging.getLogger("app.ui.visual")
 
@@ -54,9 +54,19 @@ class WebVisualWidget(QWidget):
             view.page().setBackgroundColor(Qt.GlobalColor.transparent)
         except Exception:
             pass
+        view.loadFinished.connect(self._on_load_finished)
         view.setGeometry(self.rect())
         self._view = view
         return True
+
+    def _on_load_finished(self, ok: bool) -> None:
+        """页面加载失败/渲染进程崩溃时静默降级：隐藏视图，保留静态卡。"""
+        if ok:
+            return
+        self._unavailable = True
+        log.info("空态波纹页面加载失败，已降级为静态背景")
+        if self._view is not None:
+            self._view.hide()
 
     # ---------- 生命周期 ----------
     def showEvent(self, event) -> None:         # noqa: N802
@@ -80,7 +90,11 @@ class WebVisualWidget(QWidget):
             pass
 
     def shutdown(self) -> None:
-        """窗口关闭时释放页面，避免 QtWebEngine 在析构阶段报 profile 未释放。"""
+        """窗口关闭时释放页面，避免 QtWebEngine 在析构阶段报 profile 未释放。
+
+        `deleteLater()` 只是排队，QtWebEngine 的 profile 在解释器退出时就会释放，
+        所以这里主动把 DeferredDelete 事件处理掉，保证页面先于 profile 销毁。
+        """
         view, self._view = self._view, None
         self._loaded = False
         if view is None:
@@ -92,6 +106,10 @@ class WebVisualWidget(QWidget):
             view.deleteLater()
             if page is not None:
                 page.deleteLater()
+            app = QApplication.instance()
+            if app is not None:
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
         except Exception:
             log.debug("释放 WebEngine 页面失败", exc_info=True)
 
