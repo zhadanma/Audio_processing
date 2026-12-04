@@ -14,7 +14,7 @@ import ctypes
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -495,11 +495,13 @@ def _set_dark_title_bar(widget: QWidget) -> None:
 
 
 class _DarkTitleBarFilter(QObject):
-    """给所有顶层窗口在显示时套用深色标题栏（主窗口与每个对话框）。"""
+    """给主窗口与对话框在显示时套用深色标题栏（菜单/提示气泡不动）。"""
+
+    _TYPES = (Qt.WindowType.Window, Qt.WindowType.Dialog)
 
     def eventFilter(self, obj, event) -> bool:      # noqa: N802
         if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) \
-                and obj.isWindow():
+                and obj.isWindow() and obj.windowType() in self._TYPES:
             _set_dark_title_bar(obj)
         return False
 
