@@ -59,6 +59,14 @@ ROW_HEIGHT = 30              # 轨道行高
 TOOLBAR_HEIGHT = 40
 TRANSPORT_HEIGHT = 60
 
+# 动效（毫秒）：节奏集中在这里，整体调快/调慢只改这一组
+MOTION_BASE = 260            # 单个区块淡入
+MOTION_STAGGER = 55          # 区块之间的错峰
+MOTION_DELAY = 90            # 第一块延迟
+MOTION_FOCUS = 720           # 入场结束后把焦点交给工作区
+MOTION_SPLASH_HOLD = 1500    # 启动窗最短停留
+MOTION_SPLASH_FADE = 220     # 启动窗淡出
+
 # 字号（px）
 SIZE_DISPLAY = 30            # 空状态/启动窗衬线大标题
 SIZE_TITLE = 17

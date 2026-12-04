@@ -30,9 +30,9 @@ from app.ui import motion, theme
 
 WIDTH = 480
 HEIGHT = 300
-HOLD_MS = 1500          # 至少停留多久
-FADE_MS = 220           # 淡出时长
-FRAME_MS = 16           # ~60fps
+HOLD_MS = theme.MOTION_SPLASH_HOLD     # 至少停留多久
+FADE_MS = theme.MOTION_SPLASH_FADE     # 淡出时长
+FRAME_MS = 16                          # ~60fps
 
 
 class SplashScreen(QWidget):

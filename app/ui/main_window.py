@@ -310,7 +310,7 @@ class MainWindow(QMainWindow):
             return
         self.setWindowOpacity(0.0)
         fade = QPropertyAnimation(self, b"windowOpacity", self)
-        fade.setDuration(260)
+        fade.setDuration(theme.MOTION_BASE)
         fade.setStartValue(0.0)
         fade.setEndValue(1.0)
         fade.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -319,10 +319,10 @@ class MainWindow(QMainWindow):
         blocks = [w for w in (getattr(self, "toolbar", None), self._left_card,
                               self._right_card, self.transport) if w is not None]
         for index, widget in enumerate(blocks):
-            QTimer.singleShot(90 + index * 55,
+            QTimer.singleShot(theme.MOTION_DELAY + index * theme.MOTION_STAGGER,
                               lambda w=widget: self._fade_in(w))
         # 焦点别停在菜单栏（否则启动时"文件"上会有一个高亮框）
-        QTimer.singleShot(720, self._focus_workspace)
+        QTimer.singleShot(theme.MOTION_FOCUS, self._focus_workspace)
         # 兜底：万一平台不支持窗口透明度动画，别把窗口留在全透明状态
         QTimer.singleShot(900, self._ensure_opaque)
 
@@ -339,7 +339,7 @@ class MainWindow(QMainWindow):
             pass
 
     @staticmethod
-    def _fade_in(widget: QWidget, duration: int = 260) -> None:
+    def _fade_in(widget: QWidget, duration: int = theme.MOTION_BASE) -> None:
         try:
             effect = QGraphicsOpacityEffect(widget)
             effect.setOpacity(0.0)

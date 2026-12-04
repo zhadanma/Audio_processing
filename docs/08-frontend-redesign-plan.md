@@ -1,4 +1,4 @@
-﻿# 前端重设计 v2：参照 Unicorn Studio 线上版（2026-12-04）
+# 前端重设计 v2：参照 Unicorn Studio 线上版（2026-12-04）
 
 > 版本：v2.0（v1「深色玻璃」方案已被本版取代，v1 的 token 只保留在 git 历史里）
 > 参考：https://www.unicorn.studio/ （2026-12-04 实测）
@@ -124,9 +124,9 @@ Qt 6.12 能正确取到 400/600 命名实例；许可全文随包放在 `app/ui/
 
 | 动效 | 实现 | 参数 |
 |---|---|---|
-| 启动窗 | `SplashScreen`（`app/ui/splash.py`），无边框 + 半透明底 + QPainter | 停留 1500 ms，淡出 220 ms，60 fps；点击/任意键跳过 |
+| 启动窗 | `SplashScreen`（`app/ui/splash.py`），无边框 + 半透明底 + QPainter | 停留 `MOTION_SPLASH_HOLD` 1500 ms，淡出 `MOTION_SPLASH_FADE` 220 ms，60 fps；点击/任意键跳过 |
 | 启动窗内容 | 点阵网格、衬线标题、三条漂移正弦线、底部 1px 进度线 | 波线振幅 15/8/5 px，相位 0.055/帧 |
-| 主窗口入场 | `MainWindow.play_entrance()`：整窗 opacity 0→1，随后 4 个区块错峰 | 整窗 260 ms OutCubic；区块 260 ms，间隔 55 ms，起始 90 ms |
+| 主窗口入场 | `MainWindow.play_entrance()`：整窗 opacity 0→1，随后 4 个区块错峰 | 整窗 `MOTION_BASE` 260 ms OutCubic；区块 260 ms，间隔 `MOTION_STAGGER` 55 ms，起始 `MOTION_DELAY` 90 ms |
 | 空态漂移 | `WaveBackdrop`，30 fps QTimer | 相位 0.012/帧；线宽 1px；白 22α / 靛蓝 34α |
 | 悬停 | QSS `:hover`（无过渡，Qt 不支持 CSS transition） | 即时切换 |
 | 关闭动画 | `motion.animations_enabled()` 为假时：不显示启动窗、不做入场、空态只画一帧 | — |
@@ -170,6 +170,8 @@ Qt 6.12 能正确取到 400/600 命名实例；许可全文随包放在 `app/ui/
 3. **品牌元素**：未使用参考的 logo、文案、产品名；启动窗文字为本项目自己的名称与说明。
 4. **卡片视觉**：参考卡片里是 WebGL 场景截图，本项目卡片里是真实波形与控件，不做装饰性假图。
 5. **字体渲染**：参考用 Faculty Glyphic（拉丁衬线），本项目中文衬线用 Noto Serif SC；西文界面用 Inter，字重与字距已对齐参考。
+6. **触控目标**：按桌面鼠标操作优化（工具栏 30px、M/S 芯片 22px），没有按移动端 44px 标准放大——这是桌面工具，放大反而降低信息密度。
+7. **动效节奏**：Qt 没有 CSS 过渡，悬停是即时切换；参考里 0.15–0.25s 的颜色过渡在桌面端不可得（除非给每个控件套动画，代价不值得）。
 
 ---
 
