@@ -44,6 +44,15 @@ def setup_logging(log_dir) -> logging.Logger:
     return logging.getLogger("app")
 
 
+def _log_path(logger: logging.Logger) -> str:
+    """日志文件路径；handler 可能挂在 root 上，也可能还没建好。"""
+    for candidate in (logger, logging.getLogger()):
+        for handler in candidate.handlers:
+            if isinstance(handler, RotatingFileHandler):
+                return handler.baseFilename
+    return "（日志文件未就绪）"
+
+
 def install_exception_hook(logger: logging.Logger) -> None:
     """未捕获异常写日志并提示用户，避免静默崩溃（FR-802）。"""
 
@@ -52,8 +61,7 @@ def install_exception_hook(logger: logging.Logger) -> None:
         logger.error("未捕获异常:\n%s", text)
         QMessageBox.critical(
             None, "发生未预期的错误",
-            f"{exc_type.__name__}: {exc_value}\n\n详细信息已写入日志：\n"
-            f"{logger.handlers[0].baseFilename}")
+            f"{exc_type.__name__}: {exc_value}\n\n详细信息已写入日志：\n{_log_path(logger)}")
 
     sys.excepthook = hook
 
@@ -77,8 +85,17 @@ def main() -> int:
 
     def build() -> None:
         """在事件循环里构建主窗口：启动窗先画出来，避免启动白屏。"""
-        controller = AppController(store, settings)
-        window = MainWindow(settings, controller)
+        try:
+            controller = AppController(store, settings)
+            window = MainWindow(settings, controller)
+        except Exception:
+            logger.exception("主窗口构建失败")
+            splash.close()
+            QMessageBox.critical(
+                None, "启动失败",
+                "主窗口创建失败，详细信息已写入日志：\n" + _log_path(logger))
+            app.quit()
+            return
         holder["controller"] = controller
         holder["window"] = window
         splash.finish(window)

@@ -65,3 +65,26 @@ def test_device_and_progress_live_in_status_bar(qapp):
         assert window.progress.isHidden()          # 空闲时不占地方
     finally:
         window.close()
+
+
+def test_separate_is_the_primary_toolbar_action(qapp):
+    window = _build()
+    try:
+        button = window.toolbar.widgetForAction(window.act_separate)
+        assert button is not None
+        assert button.objectName() == "primaryAction"
+    finally:
+        window.close()
+
+
+def test_entrance_is_skipped_when_system_disables_animations(qapp, monkeypatch):
+    from app.ui import motion
+
+    monkeypatch.setattr(motion, "animations_enabled", lambda: False)
+    window = _build()
+    try:
+        window.play_entrance()
+        assert window.windowOpacity() == 1.0
+        assert window.waveform.graphicsEffect() is None
+    finally:
+        window.close()

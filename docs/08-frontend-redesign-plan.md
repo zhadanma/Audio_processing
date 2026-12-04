@@ -1,4 +1,4 @@
-# 前端重设计 v2：参照 Unicorn Studio 线上版（2026-12-04）
+﻿# 前端重设计 v2：参照 Unicorn Studio 线上版（2026-12-04）
 
 > 版本：v2.0（v1「深色玻璃」方案已被本版取代，v1 的 token 只保留在 git 历史里）
 > 参考：https://www.unicorn.studio/ （2026-12-04 实测）
@@ -16,7 +16,7 @@
 | 启动 | 无边框启动窗 1.5 s + 主窗口分层淡入；点击/按键可跳过 |
 | 空状态 | 原生 QPainter 点阵 + 漂移波线，**移除 QtWebEngine / three.js 依赖** |
 | 无障碍 | 读取 Windows「显示动画」开关，关闭时跳过启动窗与入场动画 |
-| 测试 | 184 → 197 个单测全通过；e2e 冒烟、QA 清单见 §7 |
+| 测试 | 184 → 199 个单测全通过；e2e 冒烟、QA 清单见 §7 |
 
 ---
 
@@ -176,7 +176,7 @@ Qt 6.12 能正确取到 400/600 命名实例；许可全文随包放在 `app/ui/
 ## 7. 验证
 
 ```
-.\runtime\python\python.exe -m pytest -q                     # 197 passed
+.\runtime\python\python.exe -m pytest -q                     # 199 passed
 $env:QT_QPA_PLATFORM='offscreen'
 .\runtime\python\python.exe -u scripts\e2e_smoke.py          # PASS
 .\runtime\python\python.exe -u scripts\qa_check.py --skip-perf

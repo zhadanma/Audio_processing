@@ -1,4 +1,4 @@
-# 开发文档索引
+﻿# 开发文档索引
 
 音乐分轨处理桌面应用：导入歌曲 → AI 分离乐器分轨 → 逐轨调节音量/静音/独奏 → 重新导出混音。全部本地离线运行。
 
@@ -51,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1
 **跑测试 / 验证**
 
 ```powershell
-.\runtime\python\python.exe -m pytest -q                       # 197 个单元测试
+.\runtime\python\python.exe -m pytest -q                       # 199 个单元测试
 $env:QT_QPA_PLATFORM='offscreen'
 .\runtime\python\python.exe -u scripts\qa_check.py             # QA 清单（约 5 分钟）
 .\runtime\python\python.exe -u scripts\audio_device_check.py   # 声卡自检
@@ -65,7 +65,7 @@ $env:QT_QPA_PLATFORM='offscreen'
 - **M1 主体完成**（2026-12-01）：导入 → 6 轨分离 → 多轨波形 → 播放调音（音量/静音/独奏/主音量）→ 混音导出 全链路可跑
   - 播放与导出共用 `app/core/mixer.py`，同一份混音数学（试听 = 导出）
   - 导出支持 WAV 16/24-bit、FLAC、MP3（用内置 ffmpeg），带峰值防削波、进度与取消
-  - 单元测试、离屏端到端冒烟、真实声卡自检均通过（当前全量 197 个单测）
+  - 单元测试、离屏端到端冒烟、真实声卡自检均通过（当前全量 199 个单测）
 - **界面重设计 v2**（2026-12-04）：参照 Unicorn Studio 线上版——中性近黑 `#101010`、
   1px 发丝边框、衬线大标题（内置 Noto Serif SC）、白底主按钮、靛蓝只用于选中；
   新增启动窗与主窗口分层入场；空状态改为原生 QPainter 动画并**移除 WebEngine/three.js**；

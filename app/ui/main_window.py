@@ -323,6 +323,14 @@ class MainWindow(QMainWindow):
                               lambda w=widget: self._fade_in(w))
         # 焦点别停在菜单栏（否则启动时"文件"上会有一个高亮框）
         QTimer.singleShot(720, self._focus_workspace)
+        # 兜底：万一平台不支持窗口透明度动画，别把窗口留在全透明状态
+        QTimer.singleShot(900, self._ensure_opaque)
+
+    def _ensure_opaque(self) -> None:
+        try:
+            self.setWindowOpacity(1.0)
+        except RuntimeError:                 # 窗口已销毁
+            pass
 
     def _focus_workspace(self) -> None:
         try:
@@ -341,7 +349,7 @@ class MainWindow(QMainWindow):
             anim.setStartValue(0.0)
             anim.setEndValue(1.0)
             anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-            anim.finished.connect(lambda w=widget: self._clear_effect(w))
+            anim.finished.connect(lambda w=widget: MainWindow._clear_effect(w))
             anim.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
         except RuntimeError:                 # 窗口在动画期间已销毁
             pass

@@ -1,4 +1,4 @@
-# 质量记录（quality-log）
+﻿# 质量记录（quality-log）
 
 模型版本、机器环境、耗时、显存与听感评分记录。每次模型升级或分离参数调整后追加记录，作为回归基线。
 
@@ -742,5 +742,8 @@ t=6.0s pos=0.19 mixer=0.21 queue=0 renderer_alive=False underruns=240
 
 **验证**
 
-- 197 个单测通过（新增 theme/splash/empty_state 13 个）；e2e 冒烟 PASS；QA 清单 PASS。
+- 199 个单测通过（新增 theme/splash/empty_state/layout 15 个）；e2e 冒烟 PASS；QA 清单 PASS。
+- 启动烟测抓到并修复：`_fade_in` 是 staticmethod，finished 回调里却引用了 `self` → NameError；
+  同时 `install_exception_hook` 用 `logger.handlers[0]`（handler 实际挂在 root 上）→ 异常钩子自己报 IndexError。
+  两处都已修，重跑真实启动路径无任何 stderr 异常。
 - 离屏截图核对：空态、6 轨项目、启动窗、导出/设置/关于/占用/最近项目/模型 6 个对话框、两级菜单。
