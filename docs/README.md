@@ -14,7 +14,8 @@
 | [quality-log](quality-log.md) | 模型版本、耗时、显存、听感与技术结论的追加记录 | 持续更新 |
 | [model-manifest](model-manifest.md) | 模型来源、体积、SHA256、许可状态与重新获取方式 | 持续更新 |
 | [05 内置运行时](05-runtime.md) | 项目内 Python 运行时、依赖、ffmpeg、模型与推理引擎的布局与重建 | 持续更新 |
-| [07 前端接口文档](07-frontend-api.md) | UI 与应用层（`AppController`）的完整契约：信号、方法、数据结构、状态机、波形性能红线 | v1.0 2026-12-02 |
+| [07 前端接口文档](07-frontend-api.md) | UI 与应用层（`AppController`）的完整契约：信号、方法、数据结构、状态机、波形性能红线 | v1.1 2026-12-04 |
+| [08 前端重设计](08-frontend-redesign-plan.md) | 参照 Unicorn Studio 的视觉语言、token、动效与文件改动清单 | v2.0 2026-12-04 |
 
 建议阅读顺序：需求 → 架构 → 开发计划 → [M0 结论](04-m0-report.md) → quality-log。
 
@@ -50,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1
 **跑测试 / 验证**
 
 ```powershell
-.\runtime\python\python.exe -m pytest -q                       # 184 个单元测试
+.\runtime\python\python.exe -m pytest -q                       # 197 个单元测试
 $env:QT_QPA_PLATFORM='offscreen'
 .\runtime\python\python.exe -u scripts\qa_check.py             # QA 清单（约 5 分钟）
 .\runtime\python\python.exe -u scripts\audio_device_check.py   # 声卡自检
@@ -64,14 +65,29 @@ $env:QT_QPA_PLATFORM='offscreen'
 - **M1 主体完成**（2026-12-01）：导入 → 6 轨分离 → 多轨波形 → 播放调音（音量/静音/独奏/主音量）→ 混音导出 全链路可跑
   - 播放与导出共用 `app/core/mixer.py`，同一份混音数学（试听 = 导出）
   - 导出支持 WAV 16/24-bit、FLAC、MP3（用内置 ffmpeg），带峰值防削波、进度与取消
-  - 单元测试、离屏端到端冒烟、真实声卡自检均通过（当前全量 184 个单测）
-- **界面重设计**（2026-12-02）：深色玻璃质感主题（`app/ui/theme.py`）、线性图标（`app/ui/icons.py`）、
-  空态 three.js 波纹（`app/ui/visual_view.py`，WebEngine 不可用时自动降级为静态卡）；只改外观，信号接线不变
+  - 单元测试、离屏端到端冒烟、真实声卡自检均通过（当前全量 197 个单测）
+- **界面重设计 v2**（2026-12-04）：参照 Unicorn Studio 线上版——中性近黑 `#101010`、
+  1px 发丝边框、衬线大标题（内置 Noto Serif SC）、白底主按钮、靛蓝只用于选中；
+  新增启动窗与主窗口分层入场；空状态改为原生 QPainter 动画并**移除 WebEngine/three.js**；
+  只改外观，信号接线与波形管线不变（详见 [08](08-frontend-redesign-plan.md)）
 - **尚未完成**：PyInstaller 打包 spike（M1 任务 10）、多首歌曲的人工听感验收
 
 ## 版本
 
-当前 **v0.3.0**（M1 + M2 完成，M3 收尾，界面重设计已落地）。
+当前 **v0.4.0**（M1 + M2 完成，M3 收尾，前端重设计 v2 已落地）。
+
+## 2026-12-04 前端重设计 v2
+
+- ✅ **视觉语言**：近黑底 `#101010` + 发丝边框 `#262626` + 衬线标题 + 白底黑字主按钮；
+  去掉 v1 的渐变底、玻璃模糊与发光光斑（参考站本身就是纯平色块 + 1px 线）
+- ✅ **字体**：内置 Inter（西文/数字）与 Noto Serif SC（标题），OFL-1.1，随包分发
+- ✅ **启动动效**：无边框启动窗（1.5 s，可点击/按键跳过）→ 主窗口整窗淡入 + 四块错峰入场；
+  系统关闭「显示动画」时自动跳过
+- ✅ **空状态**：原生点阵 + 漂移波线（30 fps，仅在空态运行）；删除 `visual_view.py`、
+  `three.min.js`、`visual.html` 与 `main.py` 里的 WebEngine 预导入
+- ✅ **对话框**：统一新 token；加载 Qt 中文翻译（OK/Cancel → 确定/取消）；复选框对勾、
+  下拉箭头改为内置 SVG；最近项目路径中间省略、磁盘占用操作列不再被裁切
+- ✅ **回归**：197 个单测、e2e 冒烟、QA 清单全部通过；波形重建仍只在换轨/缩放/resize 时发生
 
 ## 2026-12-02 修复与增强
 

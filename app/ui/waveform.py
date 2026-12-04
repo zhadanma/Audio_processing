@@ -13,12 +13,11 @@ from pathlib import Path
 import pyqtgraph as pg
 from PySide6.QtCore import QPointF, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
-from PySide6.QtWidgets import QGraphicsPixmapItem, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGraphicsPixmapItem
 
 from app.core.peaks import PeakEnvelope, compute_peaks_cached
-from app.ui import icons
+from app.ui.empty_state import EmptyOverlay
 from app.ui.theme import TEXT_MUTED
-from app.ui.visual_view import WebVisualWidget
 
 log = logging.getLogger("app.waveform")
 
@@ -38,9 +37,9 @@ STEM_COLORS = {
     "cymbals": "#B0AA80",
 }
 REBUILD_DELAY_MS = 40      # 缩放/拖动时合并重建
-WAVE_BG = "#12151D"        # 与玻璃卡片底色一致（theme.BG_PANEL）
-LANE_SEP = "#232830"       # 轨间分隔
-AXIS_LINE = "#2A2F3A"
+WAVE_BG = "#101010"        # 与主题窗口底一致（theme.BG_WINDOW）
+LANE_SEP = "#1F1F1F"       # 轨间分隔
+AXIS_LINE = "#2A2A2A"
 PLAYHEAD = "#FF6B6B"
 
 
@@ -88,71 +87,11 @@ class PeakLoader(QThread):
             self.failed.emit(str(exc))
 
 
-class _EmptyOverlay(QWidget):
-    """波形区空状态：虚线玻璃卡 + three.js 波纹背景 + 说明文字。
+class _EmptyOverlay(EmptyOverlay):
+    """波形区空状态：原生点阵 + 漂移波线 + 居中衬线标题。
 
-    WebEngine 不可用时自动降级为纯静态卡（WebVisualWidget 内部处理）。
+    保留旧类名，外部（WaveformView / 测试）无需感知实现替换。
     """
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        # 背景层：three.js 波纹（透明底，鼠标点击穿透）
-        self.visual = WebVisualWidget(self)
-        self.visual.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents,
-                                 True)
-
-        # 前景文字层：不拦截鼠标
-        self._labels = QWidget(self)
-        self._labels.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents,
-                                  True)
-        box = QVBoxLayout(self._labels)
-        box.setContentsMargins(28, 28, 28, 28)
-        box.setSpacing(10)
-
-        icon_label = QLabel()
-        icon_label.setPixmap(
-            icons.icon("wave", 44, color=TEXT_MUTED).pixmap(44, 44))
-        icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.addStretch(1)
-        box.addWidget(icon_label)
-
-        title = QLabel("尚未加载音轨")
-        title.setObjectName("emptyTitle")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.addWidget(title)
-
-        hint = QLabel("导入歌曲并分离后，这里显示各轨波形")
-        hint.setObjectName("emptyHint")
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.addWidget(hint)
-
-        foot = QLabel("Ctrl+O 导入 · Ctrl+R 分离")
-        foot.setObjectName("emptyFoot")
-        foot.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.addWidget(foot)
-        box.addStretch(1)
-        self._labels.raise_()
-
-    def resizeEvent(self, event) -> None:        # noqa: N802
-        super().resizeEvent(event)
-        inner = self.rect().adjusted(20, 20, -20, -20)
-        self.visual.setGeometry(inner)
-        self._labels.setGeometry(inner)
-
-    def paintEvent(self, event) -> None:         # noqa: N802
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = self.rect().adjusted(12, 12, -12, -12)
-        painter.setBrush(QColor(255, 255, 255, 5))
-        painter.setPen(QPen(QColor(255, 255, 255, 30), 1, Qt.PenStyle.DashLine))
-        painter.drawRoundedRect(rect, 12, 12)
-
-    def set_running(self, running: bool) -> None:
-        self.visual.set_running(running)
-
-    def shutdown(self) -> None:
-        """关闭窗口时释放 WebEngine 页面（顺序要求见 visual_view 文档）。"""
-        self.visual.shutdown()
 
 
 class WaveformView(pg.PlotWidget):
@@ -186,7 +125,7 @@ class WaveformView(pg.PlotWidget):
         self._wave_item.setVisible(False)
 
         self.playhead = pg.InfiniteLine(pos=0.0, angle=90, movable=True,
-                                        pen=pg.mkPen(PLAYHEAD, width=2))
+                                        pen=pg.mkPen(PLAYHEAD, width=1.5))
         self.playhead.setZValue(20)
         self.addItem(self.playhead)
         self.playhead.setVisible(False)          # 空态不显示播放头
@@ -222,8 +161,8 @@ class WaveformView(pg.PlotWidget):
 
         for index, (key, label, _env) in enumerate(tracks):
             offset = -index * (LANE_HEIGHT + LANE_GAP)
-            text = pg.TextItem(f"{label}", color="#D6DBE4", anchor=(0, 0),
-                               fill=pg.mkBrush(QColor(18, 21, 29, 220)))
+            text = pg.TextItem(f"{label}", color="#E6E6E6", anchor=(0, 0),
+                               fill=pg.mkBrush(QColor(16, 16, 16, 210)))
             text.setZValue(10)
             self.addItem(text)
             self._label_items.append(text)
@@ -295,13 +234,13 @@ class WaveformView(pg.PlotWidget):
             amp = (LANE_HEIGHT * 0.42) / yspan * height
             base = QColor(color_for(key))
             fill = QColor(base)
-            fill.setAlpha(80)
-            pen = QPen(base.lighter(115), 1)
+            fill.setAlpha(105)
+            pen = QPen(base.lighter(108), 1)
 
-            # 轨底色带：该轨颜色 6% 的横带，压在波形之下（栅格化进同一张位图）
+            # 轨底色带：该轨颜色 5% 的横带，压在波形之下（栅格化进同一张位图）
             band_top = int(center + amp * 1.10)
             band = QColor(base)
-            band.setAlpha(15)
+            band.setAlpha(12)
             painter.fillRect(0, band_top, width, max(2, int(amp * 0.16)), band)
 
             bps = env.sample_rate / max(1, env.bucket_frames)
@@ -370,8 +309,8 @@ class WaveformView(pg.PlotWidget):
         if self._loop_item is None:
             self._loop_item = pg.LinearRegionItem(
                 values=(start_s, end_s), movable=False,
-                brush=pg.mkBrush(110, 155, 255, 30),
-                pen=pg.mkPen(110, 155, 255, 90))
+                brush=pg.mkBrush(110, 107, 255, 30),
+                pen=pg.mkPen(110, 107, 255, 90))
             self._loop_item.setZValue(-1)
             self.addItem(self._loop_item)
         else:
@@ -431,7 +370,7 @@ class WaveformView(pg.PlotWidget):
                         -index * (LANE_HEIGHT + LANE_GAP) + LANE_HEIGHT * 0.44)
 
     def shutdown(self) -> None:
-        """停止重建定时器并释放 WebEngine 页面（窗口关闭时调用）。"""
+        """停止重建定时器与空态动画（窗口关闭时调用）。"""
         self._rebuild_timer.stop()
         self.empty_overlay.shutdown()
 

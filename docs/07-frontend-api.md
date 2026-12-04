@@ -42,23 +42,43 @@
 from app.settings import SettingsStore, resolve_app_dir
 from app.controller import AppController
 from app.ui.main_window import MainWindow      # ← 前端替换成自己的窗口
+from app.ui.theme import apply_theme           # ← 设计 token / QSS / 字体 / 中文翻译
+from app.ui.splash import SplashScreen         # ← 可选：启动窗
 
 app_dir, used_fallback = resolve_app_dir()     # %LOCALAPPDATA%\AudioProcessing，不可写则退到临时目录
 store = SettingsStore(app_dir)
 settings = store.load()                        # 读 settings.json，损坏时自动回默认值
 
 app = QApplication(sys.argv)
-controller = AppController(store, settings)    # 构造即创建播放引擎（不占设备，除非 load）
-window = MyNewWindow(settings, controller)     # 你的前端
-window.show()
+apply_theme(app)                               # 必须在建窗口之前；只影响观感
+
+holder = {}
+
+def build():                                   # 放到事件循环里，启动窗才不会卡住
+    controller = AppController(store, settings)
+    window = MainWindow(settings, controller)
+    holder["controller"] = controller
+    holder["window"] = window
+    splash.finish(window)                      # 到点淡出并把主窗口交出来
+
+splash = SplashScreen()
+splash.show()
+QTimer.singleShot(60, build)
 
 code = app.exec()
 
 # ↓ 顺序不能变，否则进程退出时 0xC0000409 崩溃
-controller.shutdown()
+holder["controller"].shutdown()
 import sounddevice as sd
 sd._terminate()
 ```
+
+说明：
+
+- `SplashScreen.finish(window)` 会调用 `window.show()`；窗口若实现了 `play_entrance()`，
+  启动窗还会触发它做分层入场。换前端时这两个方法都可省略（只 `window.show()` 也行）。
+- 系统关闭「显示动画」时（`app/ui/motion.py`），启动窗与入场动画自动跳过，直接显示主窗口。
+- 主窗口关闭时会 `controller.shutdown()` 并停掉波形/空态定时器，外部不要再重复调用。
 
 ### 1.2 `AppController.__init__` 签名
 

@@ -1,283 +1,187 @@
-# 前端界面重设计方案（深色玻璃质感 · 专业音频工作站风格）
+# 前端重设计 v2：参照 Unicorn Studio 线上版（2026-12-04）
 
-> 版本：v1.0（2026-12-02）
-> 依据：`docs/07-frontend-api.md` 契约 + 现有 `app/ui/*.py` 参考实现
-> 原则：**只动样式与布局，不动业务逻辑**；所有 `AppController` 方法调用与信号订阅保持原样。
+> 版本：v2.0（v1「深色玻璃」方案已被本版取代，v1 的 token 只保留在 git 历史里）
+> 参考：https://www.unicorn.studio/ （2026-12-04 实测）
+> 原则：**只动观感与动效，不动业务逻辑、信号契约、波形栅格化管线**。
 
 ---
 
-## 1. 现状盘点
+## 0. 结论摘要
 
-### 1.1 实际技术栈（已核实）
-
-| 项 | 结论 |
+| 项 | 结果 |
 |---|---|
-| 框架 | PySide6 **6.12.0**（QWidget 体系，非 QML；essentials + addons，webengine 也已安装） |
-| 运行时 | 项目自带 `runtime/python`（Python 3.12，含 numpy/scipy/sounddevice/torch/pydantic） |
-| 波形渲染 | pyqtgraph **0.14.0**（`WaveformView = pg.PlotWidget`，位图栅格化管线） |
-| 图标库 | **无**（qtawesome 未安装；工具栏目前 `ToolButtonTextOnly` 纯文字） |
-| 样式体系 | **无全局主题文件**。颜色以零散 `setStyleSheet` 硬编码（`#8b949e`、`#e5484d`、`#d9a536`、`rgba(88,166,255,40)` 等）散布在 7 个 ui 文件里 |
-| 波形配色 | `waveform.py` 内 `STEM_COLORS` 硬编码（饱和度偏高、明度差异大，深底上反差过强） |
-| 窗口 | 原生 Windows 标题栏，主窗口 1360×840 |
+| 视觉语言 | 中性近黑 `#101010` + 1px 发丝边框 + 衬线大标题 + 靛蓝仅作选中/焦点 |
+| 主操作按钮 | 白底黑字（参考站点的 CTA），不再是靛蓝渐变 |
+| 字体 | 内置 Inter（界面西文/数字）+ Noto Serif SC（标题），均 OFL-1.1 |
+| 启动 | 无边框启动窗 1.5 s + 主窗口分层淡入；点击/按键可跳过 |
+| 空状态 | 原生 QPainter 点阵 + 漂移波线，**移除 QtWebEngine / three.js 依赖** |
+| 无障碍 | 读取 Windows「显示动画」开关，关闭时跳过启动窗与入场动画 |
+| 测试 | 184 → 197 个单测全通过；e2e 冒烟、QA 清单见 §7 |
 
-### 1.2 现有 UI 模块（全部保留功能，只改外观）
+---
 
-| 文件 | 职责 | 改造点 |
+## 1. 参考研究（实测，不靠截图猜）
+
+### 1.1 页面结构（1440×900 视口，全页高 10457 px）
+
+| 区块 | 位置（y） | 内容 |
 |---|---|---|
-| `main_window.py` | 菜单/工具栏/状态栏/传输条/全部信号接线 | 工具栏与传输条视觉、图标；接线代码不动 |
-| `track_panel.py` | 轨道行（M/S/增益）、组折叠、空状态文字 | 行布局、控件样式、空状态卡片 |
-| `waveform.py` | 多轨波形、播放头、循环区、缩放 | 配色/坐标轴/空态覆盖层；**栅格化性能管线一行不动** |
-| `export_dialog.py` 等 5 个对话框 | 参数收集/信息展示 | 由全局 QSS 统一接管，局部微调 |
+| 顶部导航 | 0–80 | 左 logo，右 Docs / Templates / MCP / Pricing + 白色 Sign up + 深色 Log in + 主题切换 |
+| Hero | 160–560 | 衬线双行大标题、18px 灰色 lede（max-width 600，居中）、白色 CTA + "Watch the film 0:57" |
+| 编辑器截图框 | 560–1234 | 1px 边框、圆角 10 的整块截图，压在点阵网格背景上 |
+| 客户 logo 墙 | 1258–1616 | 5×2 单色 logo，13px 标题 |
+| "Made in Unicorn" | 1616–3377 | 两色衬线大标题 + 可拖拽场景画板 |
+| 三个能力区块 | 3377–6857 | 每块：装饰发丝分隔线 + 两色衬线标题 + 小号 meta 行 + 2 列卡片 |
+| 社区/定价/收尾 | 6857–9921 | 卡片墙、Free/Legend 双栏、结尾 CTA |
+| 页脚 | 9921–10457 | 4 列链接 + 版权 |
 
-### 1.3 现有问题（对照本次目标）
+### 1.2 排版（computed style）
 
-1. 亮色系统默认控件直接浮在深色波形上，观感割裂（对话框、下拉框仍是系统亮色）。
-2. 工具栏纯文字按钮、无分组间距节奏，像调试界面而非商业软件。
-3. 左侧空状态只有一行灰色文字，两侧（面板/波形）空态风格不一致。
-4. `STEM_COLORS` 各轨色相、明度、饱和度差异大，波形整体"花"。
-5. QSlider/QProgressBar 用系统默认样式，与深色主题不搭；滑块把手小、无悬停反馈。
-6. 传输条按钮是 Unicode 字符（▶ ■ ⏸）当图标，字体渲染不稳定。
+| 元素 | 字体 | 字号/行高 | 字距 | 颜色 |
+|---|---|---|---|---|
+| H1 | Faculty Glyphic（衬线） | 63.36 / 68.43 px | −1.27 px（−0.02em） | `#DFDFDF`（渐变文字填充） |
+| H2 | 同上 | 44 / 51.92 px | −1.54 px | `#DFDFDF` |
+| Lede | Inter | 18 / 24.3 px | −0.16 px | `#8C8C8C`，宽 600，居中 |
+| 正文/导航 | Inter | 13–14 px | −0.01em | `#8C8C8C` → 悬停 `#DFDFDF` |
+| 微标签 | Inter | 11 px | 宽字距 | `#9C9C9C` |
+| 主 CTA | Inter 600 | 16 px | −0.16 px | 白底 `#FCFEFF` / 深字 `#05060A`，圆角 **3px**，内边距 10×20，高 44 |
+| 容器 | — | max-width 1380，左右 32 px 内边距 | | |
+| 区块垂直留白 | — | `--space-12`（192 px 量级） | | |
 
----
+### 1.3 颜色与形状
 
-## 2. 总体改造策略
+- 页面底 `#101010`（body `#181818`），卡片描边 `#2A2A2A`，圆角 10px；
+- 主色只出现在**选中框**：靛紫 `#6E6BFF` 量级的 1.5px 描边 + 小方handle（截图像素采样 (97,86,152) 为抗锯齿后的混合值）；
+- 全站无投影、无毛玻璃、无发光光斑——层次完全靠 1px 线与留白。
 
-**三层落法，不碰逻辑：**
+### 1.4 动效清单（读 CSS 规则得到，非估算）
 
-1. **全局 QSS 主题**（新建 `app/ui/theme.py`）
-   在 `QApplication` 上设置 `Fusion` 风格 + 深色 QPalette + 一份集中管理的 QSS。
-   一层解决：对话框、输入框、下拉框、复选框、表格、菜单、滚动条、按钮、滑槽、进度条的统一深色化。
-   → `main.py` 只加 2 行 `apply_theme(app)`，其余入口文件不动。
-2. **组件级样式**（改现有 ui 文件 + 新建 `app/ui/icons.py`）
-   工具栏/传输条/轨道行的局部布局参数（spacing、margins、objectName）与 SVG 线性图标。
-3. **画布级绘制**（改 `waveform.py` 常量与绘制参数）
-   pyqtgraph 的背景/网格/坐标轴/配色不走 QSS，直接改代码常量；栅格化管线、播放头逻辑、信号全部原样。
+| 动效 | 属性 | 时长 | 缓动 | 触发 |
+|---|---|---|---|---|
+| 场景图入场 | opacity 0→1、blur 6px→0 | 600 ms | `cubic-bezier(0.22,1,0.36,1)` | 进入视口 |
+| 拖拽框描边绘制 | stroke-dashoffset 1.02→0 | 480 ms | 同上 | 进入视口 |
+| 移动端菜单项 | opacity/transform | 450/600 ms | ease / `cubic-bezier(.22,1,.36,1)` | 点击，延迟 `0.12s + i×0.05s` |
+| 播放头 | left 0→100% | 8 s | linear，无限循环 | 自动 |
+| 导出轮播 | translateX 分段 | 8 s | 分段贝塞尔 | 自动 |
+| 悬停（链接/按钮） | color / box-shadow | 0.15–0.25 s | ease | 悬停 |
 
-**不做的事：** 不上 QtWebEngine / QML 重写；不做自绘无边框标题栏（风险高、收益低）；不加任何新业务入口。
+### 1.5 两版参考的差异（已向用户确认以线上版为准）
 
----
-
-## 3. 设计规范（Design Tokens）
-
-### 3.1 色彩
-
-**背景层（整体渐变深色调）**
-
-```
-底色渐变   #0A0C10 → #10131A → #0C0F14   （对角线 160°，中心画布区域稍亮，营造纵深）
-顶部光效   极淡径向光斑（主色 4% 透明度，位于左上 1/3 处，静态不动画）
-```
-
-**玻璃面板（面板/工具栏/传输条/卡片）**
-
-```
-填充       rgba(255,255,255, 0.035)      悬停 0.06
-描边       1px rgba(255,255,255, 0.08)   悬停 0.14
-顶部高光   描边上缘再叠 rgba(255,255,255,0.06) 细线（paintEvent 绘制，QSS 做不到）
-圆角       10~12px
-阴影       仅传输条与浮动卡片：QGraphicsDropShadowEffect，blur 24，black 45%，y 偏移 4
-```
-
-**文字**
-
-```
-主文字     #D6DBE4      次要 #8A93A6      弱化 #5C6474
-标题/按钮  "Microsoft YaHei UI" 12px；标题 13px 600；说明文字 11px #8A93A6
-时间码     等宽数字（Consolas / "Cascadia Mono"），防止播放中数字抖动
-```
-
-**主色（点缀用，占比 <10%）——已确认：靛蓝 #6E9BFF**
-
-用于：滑块已填充段、选中态、主按钮、循环区、播放头拖柄描边、Splitter 悬停线。
-**大面积区域一律不用主色**，保持克制。窗口标题栏保留系统原生（已确认，不做自绘）。
-
-**语义色（沿用现有含义，微调明度）**
-
-```
-静音 M  #E5484D（保持）     独奏 S  #E8B33D（由 #d9a536 提亮）
-通过    #3FB950            警告    #D9A536            失败    #E5484D
-播放头  #FF6B6B（在波形上比纯红更柔和）
-```
-
-### 3.2 轨道配色（核心改动：温和、统一明度）
-
-原则：10 条轨共用**同一明度带（L≈68%）+ 相邻色相**，拆成 3 个色相簇（人声-暖粉簇 / 鼓-沙金簇 / 乐器-冷色簇），鼓组细分的 4 条子轨在鼓簇内做温度渐变，一眼能看出"一家人"。
-
-```
-vocals 人声   #D9A8B8      kick    底鼓 #C9A87E
-drums  鼓     #C9B28E      snare   军鼓 #B89A72
-bass   贝斯   #8FBDB4      toms    嗵鼓 #A89878
-guitar 吉他   #9FB5D6      cymbals 镲片 #B0AA80
-piano  钢琴   #B4A6D4      other   其他 #9AA3AD
-```
-
-波形绘制参数同步调整：填充透明度 110→**80**，描边改 `base.lighter(115)` 1px；轨间分隔线 `#232830`；
-每条轨底部叠一条该轨颜色 6% 透明度的横向底带（栅格化进位图，零额外帧成本），让轨道区域有"车道"感但反差很低。
-
-### 3.3 布局节奏
-
-```
-基础间距 4 的倍数：行内 4/8，区块间 12，卡片外边距 10
-行高       轨道行 34px（现 ~26px），工具栏 44px，传输条 64px，状态栏 26px
-控件圆角   按钮 8px / 芯片(M,S,循环) 6px / 输入框 8px / 进度条 全圆角胶囊
-图标规格   16px 线性图标（工具栏/菜单），统一 1.75px 描边、圆角端点、单色
-```
-
----
-
-## 4. 分区设计方案
-
-### 4.1 全局与窗口
-
-- `QApplication.setStyle("Fusion")` + 深色 QPalette：让 QMessageBox、QFileDialog 等原生弹窗一并变深色。
-- 中央区域外套 10px 外边距：背景渐变与光效绘制在 `centralwidget.paintEvent`；Splitter 左右两侧各包一层玻璃卡片（圆角 12px、玻璃填充），形成"工作台悬浮面板"的层次。
-- Splitter 手柄：宽 6px 透明，悬停时中央显示 2px 主色细线（QSS `QSplitter::handle:hover`）。
-- 状态栏：透明底 + 顶部 1px 发丝线，文字 #9AA3B4；进度条与设备下拉的 QSS 全局接管。
-
-### 4.2 菜单栏与工具栏（图标 + 文字都保留）
-
-- 新建 `app/ui/icons.py`：内置 18 个 **SVG 线性图标**（导入 folder-plus、打开 folder、分离 layers、鼓组细分 grid、取消 x-circle、保存 save、导出 upload、播放 play/pause、停止 stop、循环 repeat、设置 sliders、自检 shield-check、模型 cpu、磁盘 database、关于 info、视图缩放 maximize…）。
-  - 24 viewBox / 1.75 描边 / round cap，单色 `#B7C0D4`；
-  - `QIcon` 工厂按 Mode 生成三态：Normal `#B7C0D4`、Active（悬停）`#E8ECF4`、Disabled `#4A5160`——工具栏原生支持三态切换，无需额外代码。
-- 工具栏 `ToolButtonTextBesideIcon`（**文字保留**），样式：
-  ```
-  背景      rgba(255,255,255,0.03) + 底部 1px rgba(255,255,255,0.07) 分界
-  按钮      padding 5px 12px，圆角 8px；悬停填充 6%；按下 8%
-  分组      组间用 1px×20px 竖分隔线 rgba(255,255,255,0.10)，左右各留 8px
-  禁用态    图标降为 #4A5160，文字 #5C6474（QSS :disabled）
-  ```
-- 菜单栏 QSS：菜单项高 32px、内边距 6px 24px、悬停 rgba(主色,12%)、圆角 8px 菜单容器、深色分隔线。"最近打开"子菜单同样接管。
-
-### 4.3 左侧轨道面板（重点：空状态）
-
-**空状态设计（项目未加载时，替换现有灰色文字）：**
-
-- 面板中央一张**虚线描边玻璃卡**（圆角 12px，边框 rgba(255,255,255,0.12) 虚线，填充 rgba(255,255,255,0.02)）：
-  ```
-  [  44px 线性图标：音符/波形图案（同款 SVG，#8A93A6）  ]
-  标题     "尚未加载项目"      13px 600 #D6DBE4
-  说明     "导入一首歌并分离，即可开始调音与导出"   11px #8A93A6
-  [ 导入音频… ]   真实按钮，样式同主按钮，点击直接触发现有 act_import（只复用信号，无新逻辑）
-  底注      Ctrl+O 导入 · Ctrl+R 分离       10px #5C6474
-  ```
-- 波形区空态与之呼应：同一块虚线卡样式覆盖在绘图区中央（波形区改为"卡片内空态"而非现在的孤零零一行字），两侧视觉统一。
-
-**轨道行：**
-
-```
-行高 34px；行间无填充色，底部 1px 发丝线 rgba(255,255,255,0.04)
-行首新增 6px 圆角色块（该轨 STEM_COLOR）——左侧面板与波形行颜色一一对应
-组行     缩进 14px/级 + 1px 竖缩进参考线；折叠箭头用 chevron 线性图标（保持 ▸▾ 交互不变）
-选中     主色 8% 填充 + 左缘 2px 主色条；悬停 4% 白填充
-M/S 芯片  24×22px 圆角 6px：默认描边 rgba(255,255,255,0.16)/文字 #C5CCDA；
-         M 激活 = #E5484D 填充白字；S 激活 = #E8B33D 填充深字；悬停描边提亮
-增益滑块  统一新滑块样式（见 4.6）；数值标签等宽数字、右对齐、-∞ 时降为 #5C6474
-表头     "轨道 / M / S / 音量" 11px #8A93A6
-```
-
-### 4.4 中央波形区（pyqtgraph 侧，改常量不改管线）
-
-```
-背景      #0E1116（与卡片内底色一致，渐变由外层透出视觉差极小）
-网格      x 网格 alpha 0.15 → 0.06；轴线 #232830；时间刻度文字 #8A93A6 11px
-轨底带    每轨 6% 自色底带（栅格化进位图，见 3.2）
-轨名标签  背景改为 rgba(14,17,22,200) 玻璃块 + 1px 描边，文字 #D6DBE4
-播放头    1.5px #FF6B6B + 顶部 6px 小三角拖帽；拖动时主色描边反馈
-循环区    主色 12% 填充 + 1px 主色 40% 边线（替代现在突兀的亮蓝）
-空态      见 4.3
-```
-
-**性能红线不动**：位图只在换轨/缩放/resize 时重建（40ms 防抖保留）；播放头移动只动 `InfiniteLine`；不按歌长降级。
-
-### 4.5 传输条
-
-- 整条为玻璃卡片（64px 高），与上方工作区留 10px 间隙、有轻阴影，像"悬浮控制台"。
-- 从左到右：
-  1. **播放主按钮** 40px 圆形：主色渐变填充（#5B79E3→#4E63D8 类），播放/暂停用 SVG 图标切换，文字放 tooltip（tooltip 已有，保留）；
-  2. **停止** 32px 幽灵图标按钮（方stop图标，文字在 tooltip）；
-  3. 时间码 `00:00.0 / 03:40.2`：等宽数字，当前时间 #D6DBE4、总时长 #8A93A6；
-  4. **进度滑块**占据弹性和空间：默认槽高 4px，悬停整条变 6px 并显出把手 14px（QSS `:hover` 可实现），已播放段主色渐变、缓冲底槽 rgba(255,255,255,0.10)；
-  5. A/B 两枚 28px 芯片（未设定时虚线边框，设定后实线填充主色 15%）、"循环" 开关胶囊（激活时主色描边+主色 15% 填充）、循环区间标签（等宽数字）；
-  6. **主音量**：小喇叭线性图标 + 120px 滑块 + `-2.0 dB` 等宽数值（现仅有滑块无数值）。
-- 所有间距统一 8px，分组间 16px。
-
-### 4.6 全部滑块与进度条（统一规格）
-
-```
-QSlider::groove      高 4px 圆角 2px，底 rgba(255,255,255,0.10)
-QSlider::sub-page    主色渐变（左浅右深 8%），圆角同槽
-QSlider::handle      14px 圆，#E8ECF4 填充 + rgba(255,255,255,0.25) 1px 描边；
-                     hover = 主色描边 + 提亮；轨道增益滑块 handle 略小（12px）
-QProgressBar         高 14px 胶囊，底 rgba(255,255,255,0.08)，chunk 主色渐变 + 顶部 1px 高光线，
-                     文字居中 10px；空闲隐藏逻辑不变（busy 逻辑照旧）
-```
-
-### 4.7 对话框（6 个）
-
-全局 QSS 接管背景 #10131A、输入框/下拉框（深色、8px 圆角、悬停描边提亮）、复选框（自绘 16px 指示器，选中主色）、按钮、`QDialogButtonBox`（"开始导出"等确认键改为主色填充主按钮、取消为幽灵按钮）、`QTableWidget`（表头深色、行高 32、悬停 4%、无斑马纹或极淡斑马纹）、`QListWidget`（导出选轨列表行高 30、复选框同款）。各对话框内部只做 objectName 标注与个别 hint 颜色替换（原 `#8b949e` 换成 token 色）。
-
----
-
-## 5. 动效策略（克制、静止为主）
-
-| 效果 | 实现方式 | 动/静 |
+| | 线上版（2026-12） | 参考视频（旧版） |
 |---|---|---|
-| 悬停渐变（按钮/行/滑槽） | QSS 过渡不可用，采用"即切"+Fusion 自绘，观感足够 | 无动画 |
-| 玻璃光效、渐变底、卡片阴影 | paintEvent + QRadialGradient/QGraphicsDropShadowEffect，**一次绘制** | 静态 |
-| 忙碌进度条 | 现有值更新逻辑照旧；可选加 chunk 上一条 2px 拖尾高光（纯 QSS） | 随进度 |
-| 播放头 | 位置信号驱动，1.5px 线 + 常亮 | 无动画 |
+| 主色 | 白 CTA + 靛紫选中框 | 紫色渐变 CTA |
+| Hero 视觉 | 点阵网格 + 编辑器截图 | 发光紫色烟雾 WebGL |
+| 字体 | 衬线大标题 | 无衬线粗标题 |
 
-**three.js 落地方案（已确认采用，范围严格限定）：**
-
-1. **唯一放置点**：波形区空状态卡片的背景层——一段 three.js 绘制的低幅度"流动波纹线"
-   （3~4 条主色调/灰色的正弦叠加曲线，缓慢漂移，透明度 ≤35%）。空态是界面唯一"安静等待"
-   的区域，动效在这里表达"系统活着、准备好工作"，不干扰任何工作状态。
-2. **实现方式**：`QWebEngineView` 加载本地 `app/ui/assets/visual.html`（three.js 以
-   `three.min.js` 文件形式随源码内嵌，**不依赖运行时网络**）；页面背景透明，
-   仅在空态时可见（有轨道后整体隐藏并停止渲染，零常驻开销）。
-3. **铁律：不接真实音频数据**。实时频谱需要从 AudioEngine/Mixer 分流出 PCM——
-   那是业务逻辑改动，明确不做。动画数据由页面内部程序化生成（时间驱动）。
-4. **降级（已落地为双层）**：页面内先尝试 three.js WebGL 渲染；WebGL 不可用时自动切换为
-   **同一数学的 Canvas2D 绘制**（观感一致）；WebEngine 整体不可用/加载失败时退为纯静态玻璃卡。
-   全程只写日志，不弹窗。注：Chromium 沙箱在极受限环境（如本 agent 沙箱）下可能无法启动，
-   用户正常桌面不受影响。
-5. 其余所有质感（玻璃、光效、渐变、悬停）仍用 Qt 原生绘制，three.js 不参与界面骨架。
+本次**不实现**紫色烟雾与 WebGL 背景（旧版语言），避免与新版混搭。
 
 ---
 
-## 6. 改动清单（文件级）
+## 2. 从 Web 到 Qt：哪些能搬，哪些不能
 
-| 文件 | 动作 | 内容 |
+本项目是 PySide6 桌面应用，没有 CSS/Tailwind，也没有"页面"概念。参考里的
+响应式断点、`prefers-reduced-motion`、语义标签、alt 文本对应到桌面端分别是
+"窗口最小尺寸"、"系统动画开关"、"控件可访问名称"、"tooltip"。
+
+| 参考做法 | 本项目落法 |
+|---|---|
+| CSS 变量 / Tailwind theme | `app/ui/theme.py` 的模块级 token + `build_qss()` |
+| 组件库（Button/Card/Badge…） | QSS 选择器 + `objectName`（`#primaryButton`、`#card`、`#trackRow`） |
+| 字体 `@font-face` | `QFontDatabase.addApplicationFont()` 注册 `app/ui/assets/fonts/*.ttf` |
+| CSS transition/keyframes | `QPropertyAnimation` + `QGraphicsOpacityEffect`；装饰动画用 `QTimer` |
+| WebGL 背景 | `QPainter` 直接绘制（点阵贴图 + 正弦线） |
+| `prefers-reduced-motion` | `app/ui/motion.py` 读 Windows `SPI_GETCLIENTAREAANIMATION` |
+| 响应式 360/768/1440 | 主窗口最小 1180×720；控件随 Splitter 伸缩，不设断点 |
+
+---
+
+## 3. 设计 token v2（`app/ui/theme.py`）
+
+```
+底色      BG_WINDOW #0E0E0E   BG_PANEL #121212   BG_ELEVATED #171717   BG_INPUT #141414
+线        LINE #262626        LINE_SOFT #1C1C1C  LINE_STRONG #343434
+文字      TEXT #E6E6E6        TEXT_MUTED #8C8C8C TEXT_FAINT #5C5C5C    TEXT_ON_LIGHT #0A0A0A
+主色      ACCENT #6E6BFF      ACCENT_SOFT rgba(110,107,255,.16)        ACCENT_LINE rgba(...,.55)
+主按钮    WHITE #FCFEFF（底） / TEXT_ON_LIGHT（字）
+语义      MUTE #E5484D  SOLO #E0B24A  OK #4CAF50  WARN #D9A536  FAIL #E5484D  PLAYHEAD #FF6B6B
+圆角      RADIUS 3px（按钮/输入）  RADIUS_CHIP 4px（M/S、A/B）  RADIUS_CARD 10px
+字号      DISPLAY 30 / TITLE 17 / BODY 13 / SMALL 12 / CAPTION 11 / TINY 10（px）
+行高      轨道 30px  工具栏 ~40px  传输条 60px
+字体      FONT_UI Inter→雅黑→Segoe UI；FONT_DISPLAY Noto Serif SC；FONT_MONO Consolas
+```
+
+新增/变更的 token：`BG_ELEVATED`、`BG_INPUT`、`LINE_SOFT`、`LINE_STRONG`、
+`TEXT_ON_LIGHT`、`ACCENT_LINE`、`RADIUS_CHIP`、`ROW_HEIGHT`、六个 `SIZE_*`、
+`FONT_DISPLAY`、`ASSET_DIR`。删除：`BG_DIALOG_TOP/BOTTOM`（不再用渐变）、
+`SURFACE*`（改用具名底色）、`ACCENT_HI/ACCENT_DEEP`（不再用渐变按钮）。
+
+字体：`Inter-VF.ttf`（0.84 MB）+ `NotoSerifSC-VF.ttf`（23.96 MB），均为可变字体，
+Qt 6.12 能正确取到 400/600 命名实例；许可全文随包放在 `app/ui/assets/fonts/`。
+
+---
+
+## 4. 动效实现
+
+| 动效 | 实现 | 参数 |
 |---|---|---|
-| `app/ui/theme.py` | **新增** | 设计 token 常量 + `build_qss()` + `apply_theme(app)`（Fusion + Palette + QSS） |
-| `app/ui/icons.py` | **新增** | SVG 图标字符串表 + `icon(name, color)` 工厂（三态 QIcon） |
-| `app/ui/assets/visual.html` + `three.min.js` | **新增** | three.js 空态波纹动画页（本地内嵌，无网络依赖） |
-| `app/ui/visual_view.py` | **新增** | WebVisualWidget：QWebEngineView 封装 + 失败降级为静态渐变 |
-| `app/main.py` | 微改（+2 行） | 创建 QApplication 后 `apply_theme(app)`；其余不动 |
-| `app/ui/main_window.py` | 中改 | 工具栏样式/图标/间距、TransportBar 布局与控件 objectName、状态栏、中央容器 paintEvent（渐变+光效）；**信号接线、动作启用逻辑全部不动** |
-| `app/ui/track_panel.py` | 中改 | 行布局参数、M/S 芯片样式、色块、空状态卡片（按钮接现有 act_import 信号）、表头 |
-| `app/ui/waveform.py` | 中改 | STEM_COLORS 更新、背景/网格/轴/播放头/循环区参数、空态覆盖层、轨名标签样式；**栅格化与交互逻辑不动** |
-| `export_dialog.py` 等 5 对话框 | 微改 | 个别 objectName、hint 颜色常量替换；结构不动 |
+| 启动窗 | `SplashScreen`（`app/ui/splash.py`），无边框 + 半透明底 + QPainter | 停留 1500 ms，淡出 220 ms，60 fps；点击/任意键跳过 |
+| 启动窗内容 | 点阵网格、衬线标题、三条漂移正弦线、底部 1px 进度线 | 波线振幅 15/8/5 px，相位 0.055/帧 |
+| 主窗口入场 | `MainWindow.play_entrance()`：整窗 opacity 0→1，随后 4 个区块错峰 | 整窗 260 ms OutCubic；区块 260 ms，间隔 55 ms，起始 90 ms |
+| 空态漂移 | `WaveBackdrop`，30 fps QTimer | 相位 0.012/帧；线宽 1px；白 22α / 靛蓝 34α |
+| 悬停 | QSS `:hover`（无过渡，Qt 不支持 CSS transition） | 即时切换 |
+| 关闭动画 | `motion.animations_enabled()` 为假时：不显示启动窗、不做入场、空态只画一帧 | — |
 
-预计净增代码 ~600 行（其中 ~400 为 QSS 与图标资源），不新增任何第三方依赖。
+补充两处"非动效"细节：
 
-## 7. 风险与对策
+- **主操作按钮**：工具栏的「分离」用白底黑字（`#primaryAction`），和空状态的「导入音频…」
+  同一套 CTA 语言；没有项目时它自动退回透明+灰字，不会和「导入」抢焦点。
+- **原生标题栏**：Windows 上用 `DwmSetWindowAttribute(20/19)` 把标题栏切成深色，
+  通过全局事件过滤器套到主窗口与所有对话框；失败时保持系统默认，不报错。
 
-1. **QSS 生效前提**：必须切 Fusion 风格（Windows 原生 style 会忽略部分 QSS）——纯样式切换，不影响逻辑。
-2. **波形性能**：所有颜色/底带都并入现有单次栅格化，帧成本不变；实施后用 340s 6 轨项目复测（目标仍 <8ms/帧移动播放头）。
-3. **图标渲染**：PySide6 自带 QtSvg 可直接加载 SVG 到 QIcon，无需资源编译；禁用态灰化由工厂预生成。
-4. **信号契约**：全程不新增/删除任何 connect；空状态按钮复用 `act_import.triggered`。
-5. **验收清单**：`docs/07-frontend-api.md` §15 的 8 条逐项复验（尤其：关闭时 `shutdown()` + `sd._terminate()` 顺序、首次自检、快捷键）。
+入场动画结束后立即 `setGraphicsEffect(None)`，避免离屏合成拖慢波形绘制。
 
-## 8. 实施顺序（每阶段可独立验收）
+---
+
+## 5. 文件改动
+
+| 文件 | 动作 |
+|---|---|
+| `app/ui/theme.py` | 重写：新 token、Fusion + 深色 Palette、全局 QSS、字体注册、Qt 中文翻译 |
+| `app/ui/splash.py` | 新增：无边框启动窗 |
+| `app/ui/empty_state.py` | 新增：点阵 + 漂移波线背景、空态覆盖层 |
+| `app/ui/motion.py` | 新增：系统动效偏好 |
+| `app/ui/visual_view.py`、`assets/three.min.js`、`assets/visual.html` | **删除**（不再依赖 WebEngine） |
+| `app/ui/assets/fonts/*`、`check.svg`、`chevron-down.svg` | 新增 |
+| `app/ui/main_window.py` | 画布改平底点阵、卡片/传输条新样式、入场动画、焦点处理 |
+| `app/ui/track_panel.py` | 行高 30、3px 色条、衬线空态标题、点阵底 |
+| `app/ui/waveform.py` | 空态换 `EmptyOverlay`、配色与播放头/循环区颜色 |
+| `app/ui/about_dialog.py` | 衬线标题、字体许可条目 |
+| `app/ui/icons.py` | 新增 `disabled` 参数（白底按钮上的深色图标） |
+| `app/ui/usage_dialog.py` / `recent_dialog.py` | 操作列宽、路径中间省略、hint 取 token |
+| `app/main.py` | 启动窗 → 事件循环里构建主窗口；移除 WebEngine 预导入 |
+| `app/__init__.py` | 版本 0.4.0 |
+
+---
+
+## 6. 与参考的差异（没能消除）
+
+1. **没有滚动叙事**：桌面工具是单屏工作区，参考的"逐屏展开 + 进入视口触发"没有对应物，只保留了启动与空态两处叙事性动效。
+2. **标题尺度**：参考 H1 是 63px，桌面端 30px 已足够（空态/关于/启动窗），再大会挤压控件。
+3. **品牌元素**：未使用参考的 logo、文案、产品名；启动窗文字为本项目自己的名称与说明。
+4. **卡片视觉**：参考卡片里是 WebGL 场景截图，本项目卡片里是真实波形与控件，不做装饰性假图。
+5. **字体渲染**：参考用 Faculty Glyphic（拉丁衬线），本项目中文衬线用 Noto Serif SC；西文界面用 Inter，字重与字距已对齐参考。
+
+---
+
+## 7. 验证
 
 ```
-P1  theme.py + main.py 接入          → 全局深色统一，对话框/控件全部换肤
-P2  icons.py + 工具栏/菜单/状态栏     → 图标+文字、分组间距、悬停态
-P3  中央容器渐变/光效 + 玻璃卡片布局  → 整体氛围定型
-P4  轨道面板（行/芯片/滑块/空态卡片） + 波形配色与空态（含 three.js 波纹接入与降级验证）
-P5  传输条重构布局 + 滑块/进度条终态
-P6  对话框细节巡检 + 全流程回归（导入→分离→调音→试听→导出；空态动画隐藏时机验证）
+.\runtime\python\python.exe -m pytest -q                     # 197 passed
+$env:QT_QPA_PLATFORM='offscreen'
+.\runtime\python\python.exe -u scripts\e2e_smoke.py          # PASS
+.\runtime\python\python.exe -u scripts\qa_check.py --skip-perf
 ```
 
-**已确认决策**：主色靛蓝 #6E9BFF｜加入 three.js（仅空态波纹，见 §5）｜保留系统标题栏。
+- 离屏截图：空状态、真实项目（6 轨）、启动窗、6 个对话框、菜单（`.scratch/*.png`）；
+- 波形管线未改：位图重建仍只在换轨/缩放/resize 时发生（40 ms 防抖），播放头移动只动 `InfiniteLine`；
+- 信号契约未改：`docs/07-frontend-api.md` 的接口一条未增删。

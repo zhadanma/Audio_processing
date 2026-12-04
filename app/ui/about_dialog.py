@@ -4,6 +4,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from app import APP_NAME, __version__
 from app.separation.models import ModelSpec
+from app.ui import theme
 
 COMPONENTS = [
     ("PySide6 / Qt", "LGPL-3.0", "界面框架"),
@@ -30,7 +32,8 @@ COMPONENTS = [
     ("MSST", "MIT", "分离推理引擎（vendor/msst）"),
     ("Demucs（htdemucs 结构）", "MIT", "DrumSep 的模型结构"),
     ("FFmpeg（静态构建）", "LGPL-2.1-or-later", "解码与 MP3 编码"),
-    ("three.js", "MIT", "空状态波纹动画（app/ui/assets，本地内嵌）"),
+    ("Inter（字体）", "OFL-1.1", "界面西文与数字（app/ui/assets/fonts）"),
+    ("Noto Serif SC（字体）", "OFL-1.1", "衬线标题（app/ui/assets/fonts）"),
 ]
 
 QUALITY_NOTE = """\
@@ -58,9 +61,19 @@ class AboutDialog(QDialog):
         self._log_dir = Path(log_dir)
         self._data_dir = Path(data_dir)
 
-        header = QLabel(f"<h2>{APP_NAME} v{__version__}</h2>")
+        header = QLabel(f"{APP_NAME}")
+        header.setObjectName("aboutTitle")
+        header.setFont(theme.display_font(26))
+        version = QLabel(f"v{__version__}")
+        version.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px;")
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        title_row.addWidget(header)
+        title_row.addWidget(version, 0, Qt.AlignmentFlag.AlignBottom)
+        title_row.addStretch(1)
+
         subtitle = QLabel("本地离线音乐分轨与混音工具")
-        subtitle.setStyleSheet("color: #8A93A6;")
+        subtitle.setStyleSheet(f"color: {theme.TEXT_MUTED};")
 
         tabs = QTabWidget()
         tabs.addTab(self._build_components(), "开源组件")
@@ -82,7 +95,7 @@ class AboutDialog(QDialog):
         actions.addWidget(close_btn)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(header)
+        layout.addLayout(title_row)
         layout.addWidget(subtitle)
         layout.addWidget(tabs, 1)
         layout.addLayout(actions)
@@ -123,7 +136,7 @@ class AboutDialog(QDialog):
         note = QLabel("许可状态为 unknown/未标注的模型不可随安装包对外分发，"
                       "发布前必须澄清（见 docs/model-manifest.md）。")
         note.setWordWrap(True)
-        note.setStyleSheet("color: #d9a536;")
+        note.setStyleSheet(f"color: {theme.WARN};")
         wrapper = QWidget()
         layout = QVBoxLayout(wrapper)
         layout.setContentsMargins(0, 0, 0, 0)

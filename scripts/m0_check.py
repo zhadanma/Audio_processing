@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python
+#!/usr/bin/env python
 """M0 验证脚本：环境报告 + MSST(htdemucs_6s) 分离耗时/显存 + 可选 DrumSep 二级验证。
 
 用法:

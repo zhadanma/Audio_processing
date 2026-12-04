@@ -1,29 +1,23 @@
 # 第三方资源说明
 
-本目录的 `three.min.js` 与 `visual.html` 仅用于空状态波纹动画，随程序本地分发，不访问网络。
+本目录的 `fonts/` 随程序本地分发，不访问网络。字体只用于界面排版，
+不改变任何音频处理结果。
 
-## three.js
+## Noto Serif SC
 
-- 来源：https://threejs.org/（r152 系列压缩构建）
-- 许可：MIT License
-- 版权：Copyright © 2010-2024 three.js authors
+- 文件：`fonts/NotoSerifSC-VF.ttf`（可变字重）
+- 来源：https://fonts.google.com/noto/specimen/Noto+Serif+SC
+- 许可：SIL Open Font License 1.1（全文见 `fonts/OFL-NotoSerifSC.txt`）
+- 用途：空状态、启动窗、关于页的衬线标题
 
-```
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## Inter
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+- 文件：`fonts/Inter-VF.ttf`（可变字重）
+- 来源：https://rsms.me/inter/
+- 许可：SIL Open Font License 1.1（全文见 `fonts/OFL-Inter.txt`）
+- 用途：界面西文、数字与等宽时间码的替代字形
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+## 说明
+
+OFL 允许随软件一起分发与嵌入，但**不得单独售卖字体本身**；修改后的字体
+若再分发，需沿用 OFL 并改名。本项目未修改字体文件。

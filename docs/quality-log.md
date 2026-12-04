@@ -709,3 +709,38 @@ t=6.0s pos=0.19 mixer=0.21 queue=0 renderer_alive=False underruns=240
 **验证**
 
 - 单元测试 183 通过；e2e 冒烟 PASS；导出四格式实测 PASS。
+
+---
+
+## 2026-12-04 前端重设计 v2（参照 Unicorn Studio）
+
+**参考研究（实测，非估算）**
+
+- 用 Chrome CDP 取 computed style：H1 衬线 63.36/68.43、字距 −1.27；H2 44/51.92；
+  lede Inter 18/24.3、色 #8C8C8C、宽 600；CTA 白底 #FCFEFF、圆角 3px、高 44；
+  容器 1380 + 32 内边距；页面底 #101010。
+- 动效取自 CSS 规则：场景入场 opacity+blur 600ms cubic-bezier(.22,1,.36,1)；
+  描边 dashoffset 480ms；菜单错峰 delay .12s + i×.05s；播放头/轮播 8s linear 循环。
+- 线上版与参考视频是两代设计（白 CTA/靛紫选中 vs 紫色烟雾/紫 CTA），已与用户确认以线上版为准。
+
+**实现**
+
+- 新 token：中性近黑、1px 发丝边框、3px 按钮圆角、白底主按钮、靛蓝仅选中/焦点。
+- 字体：内置 Inter-VF（0.84 MB）与 Noto Serif SC-VF（23.96 MB），OFL-1.1；
+  Qt 6.12 可变字体能取到 400/600 命名实例（实测 advance 343 vs 347）。
+- 启动窗：无边框 + QPainter 点阵/衬线标题/三条漂移波线/进度线；1.5s 停留 + 220ms 淡出，可跳过。
+- 入场：整窗 opacity 260ms OutCubic，四块错峰 55ms；结束即摘 `QGraphicsOpacityEffect`。
+- 空态：原生 `WaveBackdrop`（30fps）+ 衬线标题；删除 WebEngine 三件套，启动不再起渲染子进程。
+- 无障碍：`motion.animations_enabled()` 读 `SPI_GETCLIENTAREAANIMATION`，关闭时跳过启动窗/入场/漂移。
+
+**顺带修**
+
+- QSS 自绘复选框原先只有白底没有对勾 → 加 `check.svg`；下拉框无箭头 → 加 `chevron-down.svg`。
+- 加载 Qt 中文翻译：QDialogButtonBox 的 OK/Cancel 变「确定/取消」。
+- 最近项目路径列改中间省略；磁盘占用"操作"列固定 92px，按钮不再被裁切。
+- 3 个源文件带 UTF-8 BOM（user_errors.py / m0_check.py / qa_check.py）→ 去掉。
+
+**验证**
+
+- 197 个单测通过（新增 theme/splash/empty_state 13 个）；e2e 冒烟 PASS；QA 清单 PASS。
+- 离屏截图核对：空态、6 轨项目、启动窗、导出/设置/关于/占用/最近项目/模型 6 个对话框、两级菜单。

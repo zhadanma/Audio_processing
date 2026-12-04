@@ -94,17 +94,19 @@ def _render(svg: str, size: int, dpr: float) -> QPixmap:
     return pixmap
 
 
-def icon(name: str, size: int = 16, color: str | None = None) -> QIcon:
+def icon(name: str, size: int = 16, color: str | None = None,
+         disabled: str | None = None) -> QIcon:
     """按名字取图标；带 Normal/Active(悬停)/Disabled 三态与 1x/2x 分辨率。
 
-    `color` 可覆盖常色（如传输条主按钮上的白色图标）；三态仍然保留。
+    `color` 可覆盖常色（如白底主按钮上的深色图标）；`disabled` 单独指定
+    禁用态颜色（深色图标配深色底会看不见，需要显式给一个中间色）。
     """
     body = _ICONS.get(name)
     if body is None:                       # 未知名字：退化为纯占位，不让界面崩
         body = '<circle cx="12" cy="12" r="8"/>'
     base = color or theme.ICON
     hover = color or theme.ICON_HOVER
-    disabled = color or theme.ICON_DISABLED
+    disabled_color = disabled or color or theme.ICON_DISABLED
 
     def svg(c: str) -> str:
         return _BASE.replace("{body}", body).replace("{c}", c)
@@ -113,5 +115,5 @@ def icon(name: str, size: int = 16, color: str | None = None) -> QIcon:
     for dpr in (1.0, 2.0):
         ic.addPixmap(_render(svg(base), size, dpr), QIcon.Mode.Normal)
         ic.addPixmap(_render(svg(hover), size, dpr), QIcon.Mode.Active)
-        ic.addPixmap(_render(svg(disabled), size, dpr), QIcon.Mode.Disabled)
+        ic.addPixmap(_render(svg(disabled_color), size, dpr), QIcon.Mode.Disabled)
     return ic
