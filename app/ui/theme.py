@@ -207,7 +207,7 @@ QToolButton#primaryAction:disabled {{
 
 /* ================= 状态栏 ================= */
 QStatusBar {{
-    background: {BG_WINDOW}; color: {TEXT_MUTED};
+    background: {BG_WINDOW}; color: #B0B0B0;
     border-top: 1px solid {LINE};
     font-size: {SIZE_CAPTION}px;
 }}
@@ -309,11 +309,11 @@ QSlider#positionSlider::handle:horizontal {{ width: 11px; height: 11px; margin: 
 
 /* ================= 进度条（发丝线式） ================= */
 QProgressBar {{
-    background: #242424; border: none; border-radius: 1px;
+    background: #242424; border: none; border-radius: 2px;
     color: {TEXT_MUTED}; text-align: center; font-size: {SIZE_TINY}px;
-    min-height: 3px; max-height: 3px;
+    min-height: 5px; max-height: 5px;
 }}
-QProgressBar::chunk {{ background: {TEXT}; border-radius: 1px; }}
+QProgressBar::chunk {{ background: {TEXT}; border-radius: 2px; }}
 
 /* ================= 表格 / 列表 / 选项卡 ================= */
 QTableWidget, QTableView {{
