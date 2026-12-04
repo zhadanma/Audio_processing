@@ -161,6 +161,9 @@ Qt 6.12 能正确取到 400/600 命名实例；许可全文随包放在 `app/ui/
 | `app/main.py` | 启动窗 → 事件循环里构建主窗口；移除 WebEngine 预导入 |
 | `app/__init__.py` | 版本 0.4.0 |
 
+> 打包提醒：`app/ui/assets/`（字体、check.svg、chevron-down.svg）必须作为数据文件一起带上，
+> 否则会退回系统字体、复选框对勾与下拉箭头消失。PyInstaller 用 `--add-data`，其它打包器同理。
+
 ---
 
 ## 6. 与参考的差异（没能消除）
