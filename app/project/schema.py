@@ -13,6 +13,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from app.core.eq import BAND_KINDS, DEFAULT_BANDS, BandParams, EqParams, sanitize
+
 SCHEMA_VERSION = 2
 
 
@@ -54,10 +56,53 @@ class StemNode(BaseModel):
     peak_scale: float = 1.0
 
 
+class EqBand(BaseModel):
+    """一段 EQ 的参数。`type` 由位置决定（低架/峰/峰/峰/高架），仅作记录。"""
+
+    type: str = "peak"
+    freq_hz: float = 1000.0
+    gain_db: float = 0.0
+    q: float = 0.9              # 架式段解释为斜率 S
+
+
+def default_eq_bands() -> list[EqBand]:
+    return [EqBand(type=band.kind, freq_hz=band.freq_hz,
+                   gain_db=band.gain_db, q=band.q) for band in DEFAULT_BANDS]
+
+
+class EqState(BaseModel):
+    """一条轨的 EQ 状态。
+
+    字段带默认值、`SCHEMA_VERSION` 不升：旧项目加载后自动得到"平直 EQ"，
+    旧版本程序读新项目也只是忽略这个字段。
+    """
+
+    enabled: bool = True
+    bands: list[EqBand] = Field(default_factory=default_eq_bands)
+
+    def to_params(self) -> EqParams:
+        """转成 DSP 用的不可变参数对象（顺带夹好段数与越界值）。"""
+        return sanitize(EqParams(
+            enabled=self.enabled,
+            bands=tuple(BandParams(kind=band.type, freq_hz=band.freq_hz,
+                                   gain_db=band.gain_db, q=band.q)
+                        for band in self.bands),
+        ))
+
+    @classmethod
+    def from_params(cls, params: EqParams) -> "EqState":
+        clean = sanitize(params)
+        return cls(enabled=clean.enabled, bands=[
+            EqBand(type=kind, freq_hz=band.freq_hz,
+                   gain_db=round(float(band.gain_db), 3), q=round(float(band.q), 4))
+            for kind, band in zip(BAND_KINDS, clean.bands)])
+
+
 class TrackMix(BaseModel):
     gain_db: float = 0.0
     muted: bool = False
     soloed: bool = False
+    eq: EqState = Field(default_factory=EqState)
 
 
 class MixState(BaseModel):

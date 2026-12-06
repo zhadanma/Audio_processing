@@ -72,8 +72,10 @@ class ExportDialog(QDialog):
             self.track_list.addItem(item)
         self.track_list.setVisible(bool(self._tracks))
 
-        self.apply_gain_check = QCheckBox("应用当前增益（关闭则导出文件里的原始内容）")
+        self.apply_gain_check = QCheckBox("应用当前处理（增益 + EQ）")
         self.apply_gain_check.setChecked(True)
+        self.apply_gain_check.setToolTip(
+            "关闭时导出文件里的原始内容：既不乘增益，也不做 EQ。")
         self.apply_gain_check.setVisible(bool(self._tracks))
 
         self.path_edit = QLineEdit(str(default_path))
@@ -91,8 +93,8 @@ class ExportDialog(QDialog):
         form.addRow("增益", self.apply_gain_check)
         form.addRow("输出", path_row)
 
-        hint = QLabel("混音导出使用当前增益/静音/独奏；单轨导出按每轨各自的增益计算，"
-                      "文件名自动带项目名、轨名与时间戳。")
+        hint = QLabel("混音导出使用当前增益 / EQ / 静音 / 独奏；单轨导出按每轨各自的"
+                      "增益与 EQ 计算，文件名自动带项目名、轨名与时间戳。")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #8A93A6;")
 

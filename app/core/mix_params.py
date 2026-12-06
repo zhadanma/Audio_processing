@@ -17,7 +17,8 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.project.schema import MixState, Project, StemNode, TrackMix
+from app.core.eq import EqParams
+from app.project.schema import EqState, MixState, Project, StemNode, TrackMix
 
 # 叶子轨在 MixState.tracks 里的键前缀；组用 node_key 本身作键
 LEAF_SEP = ":"
@@ -64,6 +65,7 @@ class ResolvedTrack:
     muted: bool             # 已含祖组静音
     soloed: bool            # 自身或祖组独奏
     audible: bool
+    eq: EqParams = EqParams()   # 该轨自己的 5 段 EQ（组行没有 EQ，不向下继承）
 
     @property
     def key(self) -> str:
@@ -195,7 +197,8 @@ def resolve_mix(project: Project, project_dir: Path,
             soloed = soloed or gm.soloed
         audible = (not muted) and ((not any_solo) or soloed)
         tracks.append(ResolvedTrack(
-            spec=spec, gain_db=gain_db, muted=muted, soloed=soloed, audible=audible))
+            spec=spec, gain_db=gain_db, muted=muted, soloed=soloed,
+            audible=audible, eq=own.eq.to_params()))
 
     return ResolvedMix(
         tracks=tuple(tracks),
@@ -218,4 +221,12 @@ def update_track_mix(mix: MixState, key: str, *, gain_db: float | None = None,
         data["muted"] = bool(muted)
     if soloed is not None:
         data["soloed"] = bool(soloed)
+    mix.tracks[key] = TrackMix(**data)
+
+
+def update_track_eq(mix: MixState, key: str, params: EqParams) -> None:
+    """就地替换一条轨的 EQ 参数（越界值由 `EqState.from_params` 夹好）。"""
+    current = mix.tracks.get(key) or TrackMix()
+    data = current.model_dump()
+    data["eq"] = EqState.from_params(params)
     mix.tracks[key] = TrackMix(**data)

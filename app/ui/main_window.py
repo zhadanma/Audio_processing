@@ -543,7 +543,7 @@ class MainWindow(QMainWindow):
         splitter.addWidget(right_card)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([380, 1000])
+        splitter.setSizes([420, 940])          # 左栏要放得下 EQ 编辑器（380 会挤）
 
         self.transport = TransportBar()
         self.transport.playToggled.connect(self._on_play_toggled)
@@ -556,6 +556,7 @@ class MainWindow(QMainWindow):
 
         self.waveform.seekRequested.connect(self._on_seek_seconds)
         self.track_panel.trackChanged.connect(self._on_track_changed)
+        self.track_panel.eqChanged.connect(self._on_track_eq)
         # 空状态里的"导入音频…"按钮复用现有导入流程（无新业务逻辑）
         self.track_panel.importRequested.connect(self._on_import)
 
@@ -837,9 +838,10 @@ class MainWindow(QMainWindow):
             self._peaks_key = None
             self.act_export.setEnabled(False)
             return
-        rows = self._track_rows(resolved)
         preview = len(resolved.tracks) == 1 and resolved.tracks[0].key == SOURCE_KEY
-        self.track_panel.set_rows(rows, preview=preview)
+        rows = self._track_rows(resolved, allow_eq=not preview)
+        self.track_panel.set_rows(rows, preview=preview,
+                                  sample_rate=resolved.sample_rate)
         has_stems = bool(self.controller is not None
                          and self.controller.project is not None
                          and self.controller.project.stems)
@@ -859,7 +861,8 @@ class MainWindow(QMainWindow):
         self._peaks_key = key
         self._start_peak_loader(entries)
 
-    def _track_rows(self, resolved: ResolvedMix) -> list[RowSpec]:
+    def _track_rows(self, resolved: ResolvedMix, *,
+                    allow_eq: bool = True) -> list[RowSpec]:
         """把解析结果展开成"组行 + 叶子行"，组的增益/静音/独奏向下作用于子轨。"""
         project = self.controller.project if self.controller else None
         mix = project.mix.tracks if project is not None else {}
@@ -885,7 +888,8 @@ class MainWindow(QMainWindow):
                 muted=state.muted if state else False,
                 soloed=state.soloed if state else False,
                 depth=len(leaf.spec.ancestors), is_group=False,
-                ancestors=leaf.spec.ancestors))
+                ancestors=leaf.spec.ancestors,
+                eq=(leaf.eq if allow_eq else None)))
         rows.sort(key=lambda r: (STEM_ORDER.get(r.key.split(":")[-1], 99.0), r.depth))
         return rows
 
@@ -1026,6 +1030,12 @@ class MainWindow(QMainWindow):
         if self.controller is None:
             return
         self.controller.set_track_mix(key, gain_db=gain_db, muted=muted, soloed=soloed)
+
+    def _on_track_eq(self, key: str, params) -> None:
+        """EQ 参数变化：直接落项目并推给正在播放的混音器（不重建行）。"""
+        if self.controller is None:
+            return
+        self.controller.set_track_eq(key, params)
 
     def _toggle_mute_current(self) -> None:
         if self.controller is None:

@@ -3,7 +3,9 @@
 要点：
 - 严格采样级对齐：所有轨都从同一个 `position` 读取，天然无漂移（FR-301）；
 - 增益变化按块线性过渡（默认 ~50 ms），避免爆音（FR-302/305）；
-- 完全静音的轨直接跳过读盘，长歌混音不吃满磁盘（也避免无用解码）。
+- 完全静音的轨直接跳过读盘，长歌混音不吃满磁盘（也避免无用解码）；
+- 每轨可挂一条 5 段 EQ（`EqChain`），在增益之前作用于该轨自己的素材；
+  跳到新位置或从静音恢复时清空滤波器状态，避免把旧位置的状态带过来。
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ import math
 
 import numpy as np
 
+from app.core.eq import EqChain, EqParams
 from app.core.mix_params import db_to_linear
 from app.core.stems import StemSource
 
@@ -23,6 +26,7 @@ class MixTrack:
     label: str = ""
     gain_db: float = 0.0
     audible: bool = True
+    eq: EqParams | None = None        # None = 这条轨没有 EQ（如导出未处理内容）
 
 
 class Mixer:
@@ -41,10 +45,25 @@ class Mixer:
         # 起始直接对齐目标：播放从头开始不应有 50 ms 的淡入
         self._cur = self._target.copy()
         self._master_cur = db_to_linear(self._master_db)
+        self._eq: list[EqChain | None] = [
+            EqChain(track.eq, self.sample_rate) if track.eq is not None else None
+            for track in tracks]
+        self._silent = [False] * len(tracks)   # 上一块该轨是否被跳过（静音）
 
     # ---------- 参数变更（可从 UI 线程调用，回调里只做数值读取） ----------
     def set_track_gain(self, index: int, gain_db: float, audible: bool) -> None:
         self._target[index] = db_to_linear(gain_db) if audible else 0.0
+
+    def set_track_eq(self, index: int, params: EqParams) -> None:
+        """替换一条轨的 EQ 参数（平滑生效，不会爆音）。"""
+        chain = self._eq[index]
+        if chain is None:
+            chain = EqChain(EqParams(enabled=False), self.sample_rate)
+            self._eq[index] = chain
+        chain.set_params(params)
+
+    def eq_chain(self, index: int) -> EqChain | None:
+        return self._eq[index]
 
     def set_master_db(self, master_db: float) -> None:
         self._master_db = float(master_db)
@@ -57,6 +76,9 @@ class Mixer:
     def seek(self, frame: int) -> None:
         self.position = max(0, min(int(frame), self.total_frames))
         self._cur = self._target.copy()          # 跳转不做过场斜坡
+        for chain in self._eq:
+            if chain is not None:
+                chain.reset()                    # 新位置不该带着旧位置的滤波状态
 
     @property
     def at_end(self) -> bool:
@@ -96,8 +118,15 @@ class Mixer:
                 end = cur + math.copysign(max_step, delta)
             self._cur[i] = end
             if max(cur, end) <= 1e-6:
+                self._silent[i] = True
                 continue                      # 完全静音，不读盘
+            chain = self._eq[i]
             data = track.source.read(pos, n)
+            if chain is not None:
+                if self._silent[i]:
+                    chain.reset()             # 从静音恢复：丢掉旧位置的滤波状态
+                    self._silent[i] = False
+                data = chain.process(data)
             if cur == end:
                 acc += data * np.float32(cur)
             else:

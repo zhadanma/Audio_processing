@@ -459,6 +459,56 @@ QPushButton#chipS:checked {{ background: {SOLO}; border-color: {SOLO}; color: #1
 QPushButton#chipM:disabled, QPushButton#chipS:disabled {{ color: {TEXT_FAINT}; border-color: {LINE}; }}
 QLabel#gainValue {{ font-family: {FONT_MONO}; font-size: {SIZE_CAPTION}px; color: {TEXT_MUTED}; background: transparent; }}
 
+/* ---- EQ：行尾芯片、行内展开区、段芯片、数值框 ---- */
+QPushButton#eqChip {{
+    background: transparent; color: {TEXT_FAINT};
+    border: 1px solid {LINE}; border-radius: {RADIUS_CHIP};
+    padding: 0; font-size: {SIZE_TINY}px; font-weight: 600;
+    letter-spacing: 0.04em;
+}}
+QPushButton#eqChip:hover {{ border-color: {LINE_STRONG}; color: {TEXT}; }}
+QPushButton#eqChip[active="true"] {{ color: #C9C7FF; border-color: {ACCENT_LINE}; }}
+QPushButton#eqChip[bypassed="true"] {{ color: #4A4A4A; border-color: {LINE}; }}
+QPushButton#eqChip[expanded="true"] {{
+    background: {ACCENT_SOFT}; color: #FFFFFF; border-color: {ACCENT};
+}}
+QWidget#eqEditor {{
+    background: #131313;
+    border-left: 2px solid {ACCENT};
+    border-bottom: 1px solid #242424;
+}}
+QPushButton#bandChip {{
+    background: transparent; color: {TEXT_MUTED};
+    border: 1px solid {LINE}; border-radius: 3px;
+    padding: 0; font-size: {SIZE_TINY}px; font-weight: 600;
+}}
+QPushButton#bandChip:hover {{ border-color: {LINE_STRONG}; color: {TEXT}; }}
+QPushButton#bandChip[active="true"] {{ color: {TEXT}; border-color: #3E3E3E; }}
+QPushButton#bandChip:checked {{
+    background: {ACCENT_SOFT}; border-color: {ACCENT}; color: #FFFFFF;
+}}
+QPushButton#eqAction {{
+    background: transparent; color: {TEXT_MUTED};
+    border: 1px solid {LINE}; border-radius: {RADIUS};
+    padding: 2px 8px; font-size: {SIZE_TINY}px;
+}}
+QPushButton#eqAction:hover {{ border-color: {LINE_STRONG}; color: {TEXT}; }}
+QPushButton#eqAction:checked {{
+    background: {ACCENT_SOFT}; border-color: {ACCENT_LINE}; color: #C9C7FF;
+}}
+QPushButton#eqAction:disabled {{ color: #3F3F3F; border-color: {LINE_SOFT}; }}
+QDoubleSpinBox {{
+    background: {BG_INPUT}; color: {TEXT};
+    border: 1px solid {LINE}; border-radius: {RADIUS};
+    padding: 2px 5px; font-family: {FONT_MONO}; font-size: {SIZE_CAPTION}px;
+    selection-background-color: {ACCENT};
+}}
+QDoubleSpinBox:hover {{ border-color: {LINE_STRONG}; }}
+QDoubleSpinBox:focus {{ border-color: {ACCENT_LINE}; }}
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
+    width: 0; border: none; background: transparent;
+}}
+
 /* ---- 空状态（衬线大标题） ---- */
 QLabel#emptyTitle {{
     color: {TEXT}; font-family: {FONT_DISPLAY}; font-size: {SIZE_DISPLAY}px;

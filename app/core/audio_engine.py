@@ -22,6 +22,7 @@ import sounddevice as sd
 import soundfile as sf
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from app.core.eq import EqParams
 from app.core.mix_params import ResolvedMix
 from app.core.mixer import Mixer, MixTrack
 from app.core.stems import ArrayStem, FileStem, StemSource
@@ -170,7 +171,8 @@ class AudioEngine(QObject):
                 continue
             # linear_gain_db 含 peak_scale 还原，保证试听与导出同一电平
             tracks.append(MixTrack(source=source, key=rt.key, label=rt.label,
-                                   gain_db=rt.linear_gain_db, audible=rt.audible))
+                                   gain_db=rt.linear_gain_db, audible=rt.audible,
+                                   eq=rt.eq))
         return tracks
 
     def _open_source(self, path: Path, out_sr: int) -> StemSource | None:
@@ -284,6 +286,15 @@ class AudioEngine(QObject):
     def set_master_db(self, db: float) -> None:
         if self.mixer is not None:
             self.mixer.set_master_db(db)
+
+    def set_track_eq(self, key: str, params: EqParams) -> None:
+        """把一条轨的 EQ 参数推给混音器（播放中立即生效，50 ms 平滑）。"""
+        if self.mixer is None:
+            return
+        for i, track in enumerate(self.mixer.tracks):
+            if track.key == key:
+                self.mixer.set_track_eq(i, params)
+                return
 
     # ---------- 循环区间（FR-306） ----------
     def set_loop(self, start_s: float, end_s: float) -> None:

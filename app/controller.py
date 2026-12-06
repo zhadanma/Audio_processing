@@ -12,13 +12,20 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 
 from app.core.audio_engine import AudioEngine
 from app.core.disk_usage import UsageItem, dir_size, node_dir, project_usage
-from app.core.mix_params import ResolvedMix, resolve_mix, update_track_mix
+from app.core.eq import EqParams, sanitize
+from app.core.mix_params import (
+    ResolvedMix,
+    resolve_mix,
+    update_track_eq,
+    update_track_mix,
+)
 from app.core.selfcheck import CheckResult, run_selfcheck
 from app.export.job import ExportJob
 from app.io.ffmpeg import find_binary
@@ -330,6 +337,23 @@ class AppController(QObject):
         update_track_mix(self.project.mix, key, gain_db=gain_db, muted=muted,
                          soloed=soloed)
         self._apply_mix_to_engine()
+        self._save_timer.start()
+
+    def set_track_eq(self, key: str, params: EqParams) -> None:
+        """更新一条轨的 EQ：落项目 + 推给正在播放的混音器（不重建界面）。
+
+        不走 `mixChanged`：编辑过程中重建轨道行会打断拖动，界面自己的 EQ 编辑器
+        就是当前状态的来源。导出用的是同一份 `_resolved`，所以"试听 = 导出"。
+        """
+        if self.project is None:
+            return
+        clean = sanitize(params)
+        update_track_eq(self.project.mix, key, clean)
+        if self._resolved is not None:
+            self._resolved = replace(self._resolved, tracks=tuple(
+                replace(track, eq=clean) if track.key == key else track
+                for track in self._resolved.tracks))
+        self.engine.set_track_eq(key, clean)
         self._save_timer.start()
 
     def _apply_mix_to_engine(self) -> None:

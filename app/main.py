@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 import traceback
 from logging.handlers import RotatingFileHandler
 
@@ -51,6 +52,22 @@ def _log_path(logger: logging.Logger) -> str:
             if isinstance(handler, RotatingFileHandler):
                 return handler.baseFilename
     return "（日志文件未就绪）"
+
+
+def prewarm_dsp(logger: logging.Logger) -> None:
+    """后台预热 `scipy.signal`：EQ 首次启用前它已就绪。
+
+    `import scipy.signal` 约 0.9 s（冷盘更久），放在后台线程里做，启动首帧不受影响；
+    即使预热失败，EQ 首次使用时会同步导入，功能不受影响。
+    """
+
+    def run() -> None:
+        from app.core.eq import prewarm
+
+        if not prewarm():
+            logger.warning("EQ 依赖预热失败，EQ 功能将不可用", exc_info=False)
+
+    threading.Thread(target=run, name="dsp-prewarm", daemon=True).start()
 
 
 def install_exception_hook(logger: logging.Logger) -> None:
@@ -98,6 +115,7 @@ def main() -> int:
             return
         holder["controller"] = controller
         holder["window"] = window
+        prewarm_dsp(logger)        # 后台导入 scipy.signal，别拖慢启动
         splash.finish(window)
 
     splash = SplashScreen()

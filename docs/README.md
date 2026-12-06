@@ -16,7 +16,7 @@
 | [05 内置运行时](05-runtime.md) | 项目内 Python 运行时、依赖、ffmpeg、模型与推理引擎的布局与重建 | 持续更新 |
 | [07 前端接口文档](07-frontend-api.md) | UI 与应用层（`AppController`）的完整契约：信号、方法、数据结构、状态机、波形性能红线 | v1.1 2026-12-04 |
 | [08 前端重设计](08-frontend-redesign-plan.md) | 参照 Unicorn Studio 的视觉语言、token、动效与文件改动清单 | v2.0 2026-12-04 |
-| [09 分轨 EQ 方案](09-stem-eq-plan.md) | 5 段参量 EQ 的 DSP、数据模型、行内展开 UI、导出一致性与测试计划 | v1.0 待评审 |
+| [09 分轨 EQ 方案](09-stem-eq-plan.md) | 5 段参量 EQ 的 DSP、数据模型、行内展开 UI、导出一致性与测试计划 | **v1.1 已实施** |
 
 建议阅读顺序：需求 → 架构 → 开发计划 → [M0 结论](04-m0-report.md) → quality-log。
 
@@ -52,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1
 **跑测试 / 验证**
 
 ```powershell
-.\runtime\python\python.exe -m pytest -q                       # 199 个单元测试
+.\runtime\python\python.exe -m pytest -q                       # 256 个单元测试
 $env:QT_QPA_PLATFORM='offscreen'
 .\runtime\python\python.exe -u scripts\qa_check.py             # QA 清单（约 5 分钟）
 .\runtime\python\python.exe -u scripts\audio_device_check.py   # 声卡自检
@@ -71,11 +71,27 @@ $env:QT_QPA_PLATFORM='offscreen'
   1px 发丝边框、衬线大标题（内置 Noto Serif SC）、白底主按钮、靛蓝只用于选中；
   新增启动窗与主窗口分层入场；空状态改为原生 QPainter 动画并**移除 WebEngine/three.js**；
   只改外观，信号接线与波形管线不变（详见 [08](08-frontend-redesign-plan.md)）
+- **分轨 5 段参量 EQ**（2026-12-06）：每条叶子轨一个低架 + 3 峰 + 高架，
+  行尾 `EQ` 芯片点开即在行下方展开（手风琴），曲线可直接拖节点；
+  参数随项目保存，播放实时生效（50 ms 平滑），混音与单轨导出带同一套 EQ；
+  6 轨带 EQ 渲染 0.25 ms/块，播放 0 欠载（详见 [09](09-stem-eq-plan.md)）
 - **尚未完成**：PyInstaller 打包 spike（M1 任务 10）、多首歌曲的人工听感验收
 
 ## 版本
 
-当前 **v0.5.0**（M1 + M2 完成，M3 收尾，前端重设计 v2 + 未分离预览轨）。
+当前 **v0.6.0**（M1 + M2 完成，M3 收尾，前端重设计 v2 + 未分离预览轨 + 分轨 5 段 EQ）。
+
+## 2026-12-06 分轨 5 段 EQ
+
+- ✅ **DSP**：`app/core/eq.py`——RBJ 双二阶固定"低架 + 3 峰 + 高架"，频率/增益/Q（架式为斜率）
+  全可调；参数越界自动夹好；全 0 dB 或旁通时整链跳过
+- ✅ **播放**：滤波在预渲染线程里做，50 ms 线性平滑改参；seek / 从静音恢复时清空滤波器状态；
+  实测 6 轨带 EQ 0.24–0.26 ms/块，播放 0 欠载
+- ✅ **导出**：混音导出与单轨导出（"应用当前处理"）都带 EQ，与离线渲染逐样本一致
+- ✅ **界面**：轨道行尾 `EQ` 芯片（生效/旁通/展开三态）→ 行内展开曲线 + 5 个段芯片 +
+  频率/增益/Q 数值框 + 旁通/重置；拖动节点改频率增益、滚轮改 Q、双击归零、方向键微调
+- ✅ **兼容**：`project.json` 不升版本，旧项目加载后自动得到平直 EQ
+- ✅ **启动**：后台线程预热 `scipy.signal`（0.9 s），不拖慢首帧；不在渲染线程里首次导入
 
 ## 2026-12-06 修复与增强
 

@@ -197,6 +197,17 @@ set_track_mix(key: str, *, gain_db: float | None = None,
 - 生效是实时的（播放中立刻听到），并在 2 s 后自动写入 `project.json`。
 - 改完等 `mixChanged` 回来再刷新界面。
 
+```python
+set_track_eq(key: str, params: EqParams) -> None
+```
+
+- 只作用于**叶子轨**（组没有音频；组行不显示 EQ 入口）。
+- 生效是实时的（播放中 50 ms 平滑过渡），同样 2 s 后自动保存。
+- **不会发 `mixChanged`**：EQ 编辑是连续拖动，重建轨道行会打断手感；
+  界面自己的 EQ 编辑器就是当前状态的来源。换轨/重新分离/打开项目时照常走 `mixChanged`。
+- 导出的混音与单轨都用同一份参数，所以"听到什么就导出什么"仍然成立。
+- `EqParams` 见 §5.8；传进来的值会被夹到合法范围（见同一节）。
+
 ### 3.5 导出
 
 ```python
@@ -213,7 +224,7 @@ cancel_export() -> None
 | `fmt` | `"wav16" / "wav24" / "flac" / "mp3"`（见 §5.7） |
 | `normalize_peak` | 防削波：仅当峰值 > 0.99 时整体等比衰减，默认 `True` |
 | `stem_keys` | 要逐条导出的叶子轨键；`None` = 导出混音 |
-| `apply_gain` | 单轨模式是否套用当前增益（关掉 = 导出文件原始电平） |
+| `apply_gain` | 单轨模式是否套用当前处理（增益**与 EQ**）；关掉 = 导出文件原始电平、不做 EQ |
 
 导出前会暂停播放；全过程原子落盘，取消/失败不会留下半个文件。
 
@@ -318,7 +329,19 @@ c.separationFinished.connect(...)
   },
   "mix": {
     "tracks": {
-      "bs_roformer_sw6:vocals": { "gain_db": 0.0, "muted": false, "soloed": false }
+      "bs_roformer_sw6:vocals": {
+        "gain_db": 0.0, "muted": false, "soloed": false,
+        "eq": {
+          "enabled": true,
+          "bands": [
+            { "type": "lowshelf",  "freq_hz": 80.0,    "gain_db": 3.0, "q": 0.8 },
+            { "type": "peak",      "freq_hz": 250.0,   "gain_db": 0.0, "q": 0.9 },
+            { "type": "peak",      "freq_hz": 1000.0,  "gain_db": -2.0, "q": 1.2 },
+            { "type": "peak",      "freq_hz": 4000.0,  "gain_db": 0.0, "q": 0.9 },
+            { "type": "highshelf", "freq_hz": 12000.0, "gain_db": 0.0, "q": 0.8 }
+          ]
+        }
+      }
     },
     "group_gain_db": {},
     "master_gain_db": 0.0
@@ -332,6 +355,7 @@ c.separationFinished.connect(...)
 - `peak_scale`：分离落盘时为避免削波对整组做的统一衰减；**前端永远不要自己乘它**，
   `ResolvedTrack.linear_gain_db` 已经还原好了。
 - 子节点带 `parent_stem` = 只替换父节点的一条 stem（鼓组细分就是这种）；不带 = 整个父节点让位。
+- `eq` 是**新增字段**，`version` 仍是 2：旧项目没有它时自动得到"平直 EQ"，旧程序读到它也只是忽略。
 
 ### 5.3 键的命名规则（前端画轨道树必读）
 
@@ -363,6 +387,7 @@ class ResolvedTrack:
     muted: bool            # 已含祖组静音
     soloed: bool           # 自身或祖组独奏
     audible: bool          # 最终是否发声
+    eq: EqParams           # 这条轨自己的 5 段 EQ（见 §5.8；组不向下继承）
     # 便捷属性：key / path / label / linear_gain / linear_gain_db
 ```
 
@@ -420,6 +445,55 @@ class PeakEnvelope:
 必要操作：`find_binary("ffmpeg", settings.ffmpeg_path)` 为 `None` 时把 MP3 从下拉框里去掉。
 默认输出路径用 `default_export_path(project_dir, project_name, fmt)`
 → `<项目>/exports/<项目名>_mix_<YYYYmmdd-HHMMSS>.<ext>`。
+
+### 5.8 `EqParams` / `BandParams`（5 段参量 EQ）
+
+```python
+from app.core.eq import (
+    BAND_KINDS, BAND_LABELS, BAND_RANGES, DEFAULT_BANDS,
+    BandParams, EqParams, sanitize, with_band, response_db, clamp_freq,
+)
+
+@dataclass(frozen=True)
+class BandParams:
+    kind: str        # "lowshelf" / "peak" / "highshelf"（由段位置决定，外部不要改）
+    freq_hz: float   # 中心/转折频率
+    gain_db: float   # ±15 dB
+    q: float         # 峰值段 = Q；架式段 = 斜率 S
+
+@dataclass(frozen=True)
+class EqParams:
+    enabled: bool                       # False = 旁通（参数保留）
+    bands: tuple[BandParams, ...]       # 固定 5 段
+    # 属性：is_flat（全 0 dB）、active（启用且非平直）
+```
+
+固定形态与范围（`BAND_RANGES`）、默认值（`DEFAULT_BANDS`）：
+
+| 段 | 类型 | 默认频率 | 默认 Q / 斜率 | 频率范围 |
+|---|---|---|---|---|
+| 1 | 低架 lowshelf | 80 Hz | S 0.8 | 20–500 Hz |
+| 2 | 峰值 peak | 250 Hz | Q 0.9 | 20–2 kHz |
+| 3 | 峰值 peak | 1 kHz | Q 0.9 | 80–8 kHz |
+| 4 | 峰值 peak | 4 kHz | Q 0.9 | 300–16 kHz |
+| 5 | 高架 highshelf | 12 kHz | S 0.8 | 2–20 kHz |
+
+增益 ±15 dB；峰值段 Q 0.3–8；架式段斜率 0.5–1.5。越界值由 `sanitize()` 夹好，
+所以前端可以放心把拖动结果直接交给 `set_track_eq()`。
+
+要点：
+
+- **不可变对象**：改一段用 `with_band(params, index, gain_db=…, freq_hz=…, q=…)` 拿新副本，
+  跨线程传递安全。`params.bands[i].kind` 永远是 `BAND_KINDS[i]`。
+- **曲线怎么画**：`response_db(bands, freqs_hz, sample_rate)` 返回组合频响（dB，纯 numpy，
+  与音频用同一套 RBJ 系数），直接当折线用；`db_at(bands, freq)` 是单点版。
+- **旁通**：`enabled=False` 时整链跳过、输出与输入逐样本相同；重新启用会清空滤波器状态。
+- **平滑**：播放中改参数在 50 ms 内线性过渡（不会爆音）；导出从 0 开始，没有过渡。
+- **削波**：提升段可能顶到 0 dBFS。导出侧的"防削波（峰值归一化）"选项照旧兜底，
+  播放侧不加限幅器。
+- **参考实现**：`app/ui/eq_curve.py`（自绘曲线 + 拖动节点）与 `app/ui/eq_editor.py`
+  （行内展开区）可以直接抄，也可以换任意控件形态（滑块、旋钮），只要最终调 `set_track_eq`。
+
 
 ---
 
@@ -583,7 +657,9 @@ controller.start_export(controller.project_store.dir / "exports", "flac",
 | 文件 | 内容 |
 |---|---|
 | `app/ui/main_window.py` | 菜单、工具栏、状态栏、信号接线、动作启用逻辑 |
-| `app/ui/track_panel.py` | 轨道行（名称/M/S/增益）、组行折叠、中文名映射 `STEM_LABELS` |
+| `app/ui/track_panel.py` | 轨道行（名称/M/S/增益/EQ 芯片）、组行折叠、EQ 手风琴展开、中文名映射 `STEM_LABELS` |
+| `app/ui/eq_curve.py` | 自绘 EQ 曲线：对数频率轴、5 个可拖节点、滚轮改 Q、双击归零、方向键微调 |
+| `app/ui/eq_editor.py` | 行内展开区：段选择芯片 + 频率/增益/Q 数值框 + 旁通/重置 |
 | `app/ui/waveform.py` | 波形视图（位图缓存画法）+ `PeakLoader` + 播放头/循环/缩放；每轨配色 `STEM_COLORS` / `color_for()` |
 | `app/ui/export_dialog.py` | 导出参数收集（模式/格式/防削波/选轨/apply_gain） |
 | `app/ui/recent_dialog.py` | 最近项目：占用一览、打开、从列表移除、彻底删除（整目录） |
@@ -627,7 +703,8 @@ controller.start_export(controller.project_store.dir / "exports", "flac",
 ## 15. 最小可用前端清单（验收用）
 
 - [ ] 菜单/工具栏：导入…、打开项目…、分离、鼓组细分、取消任务、保存、导出混音…（每个命令全界面只出现一次）
-- [ ] 轨道面板：每个叶子轨一行（名称、M、S、增益滑块 -60~+12 dB、数值），组行可折叠
+- [ ] 轨道面板：每个叶子轨一行（名称、M、S、增益滑块 -60~+12 dB、数值、EQ 芯片），组行可折叠
+- [ ] 轨道 EQ：点芯片在行下方展开 5 段参量编辑器（手风琴，同时一条），可旁通/重置，参数随项目保存
 - [ ] 波形：每轨一行、共享时间轴、点击定位、播放头、A/B 高亮、Ctrl+滚轮缩放
 - [ ] 传输条：播放/暂停、停止、时间 `mm:ss / mm:ss`、进度滑块、A/B 设点、循环开关、主音量
 - [ ] 状态栏：消息、分离设备（自动/CUDA/CPU）、任务进度条（空闲隐藏）

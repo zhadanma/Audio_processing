@@ -69,7 +69,8 @@ def build_mixer(mix: ResolvedMix) -> Mixer:
         if not rt.path.exists():
             raise ExportFailed(f"音轨文件缺失：{rt.path.name}")
         tracks.append(MixTrack(source=FileStem(rt.path), key=rt.key, label=rt.label,
-                               gain_db=rt.linear_gain_db, audible=rt.audible))
+                               gain_db=rt.linear_gain_db, audible=rt.audible,
+                               eq=rt.eq))
     if not tracks:
         raise ExportFailed("项目里没有可导出的音轨，请先分离。")
     total = int(round(mix.duration_s * (mix.sample_rate or 44100)))
@@ -96,8 +97,8 @@ def export_stem(mix: ResolvedMix, key: str, out_path: Path, fmt: str = "wav24",
                 ffmpeg: Path | str | None = None) -> ExportResult:
     """导出单条叶子轨（FR-503）。
 
-    `apply_gain=True`：按当前逐轨增益（含祖组增益与 peak_scale 还原）渲染；
-    `False`：导出文件里的原始内容（不做任何增益）。
+    `apply_gain=True`：按当前逐轨增益（含祖组增益与 peak_scale 还原）**与 EQ**
+    渲染；`False`：导出文件里的原始内容（不做任何处理）。
     """
     track = mix.track(key)
     if track is None:
@@ -110,7 +111,8 @@ def export_stem(mix: ResolvedMix, key: str, out_path: Path, fmt: str = "wav24",
     total = int(round(mix.duration_s * sr))
     source = FileStem(track.path)
     mixer = Mixer([MixTrack(source=source, key=key, label=track.label,
-                            gain_db=gain_db, audible=True)],
+                            gain_db=gain_db, audible=True,
+                            eq=track.eq if apply_gain else None)],
                   total or source.frames, sr, master_db=0.0)
     return _render_to_file(mixer, out_path, fmt, normalize_peak, progress,
                            cancelled, ffmpeg)

@@ -1,4 +1,4 @@
-"""轨道面板：叶子轨与组行（M/S/增益），FR-302/303/308。
+"""轨道面板：叶子轨与组行（M/S/增益/EQ），FR-302/303/308。
 
 面板只负责"用户想改成什么"，生效与持久化由控制器完成；
 数值回填时屏蔽信号，避免拖动滑块时被自己的刷新打断。
@@ -6,10 +6,11 @@
 
 外观：行首有该轨色块（与波形行颜色一一对应），M/S 为语义色芯片，
 空项目时显示居中的空状态卡片（按钮复用主窗口的导入流程）。
+叶子轨行尾有 `EQ` 芯片：点开在正下方展开 5 段参量编辑器（手风琴，同时一条）。
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPainter
@@ -22,7 +23,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.eq import EqParams
 from app.ui import icons, theme
+from app.ui.eq_editor import EqEditor
 from app.ui.waveform import color_for
 
 STEM_LABELS = {
@@ -59,6 +62,7 @@ class RowSpec:
     depth: int = 0
     is_group: bool = False
     ancestors: tuple[str, ...] = ()
+    eq: EqParams | None = None      # None = 这条行没有 EQ 入口（组行 / 未分离预览）
 
 
 class TrackRow(QWidget):
@@ -67,6 +71,7 @@ class TrackRow(QWidget):
     changed = Signal(float, bool, bool)      # (gain_db, muted, soloed)
     selected = Signal(str)
     toggleRequested = Signal(str)            # 组行：展开/收起子轨
+    eqRequested = Signal(str)                # 叶子行：展开/收起 EQ
 
     def __init__(self, spec: RowSpec, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -127,6 +132,17 @@ class TrackRow(QWidget):
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight
                                       | Qt.AlignmentFlag.AlignVCenter)
 
+        # EQ 芯片：叶子轨才有；展开时高亮，EQ 真的在起作用时用强调色
+        self.eq_btn = QPushButton("EQ")
+        self.eq_btn.setObjectName("eqChip")
+        self.eq_btn.setFixedSize(26, 20)
+        self.eq_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.eq_btn.setToolTip("5 段参量 EQ")
+        self.eq_btn.clicked.connect(lambda: self.eqRequested.emit(self.key))
+        self.eq_btn.setVisible(False)
+        for prop in ("active", "expanded", "bypassed"):
+            self.eq_btn.setProperty(prop, "false")
+
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10 + 14 * spec.depth, 0, 10, 0)
         layout.setSpacing(6)
@@ -136,6 +152,7 @@ class TrackRow(QWidget):
         layout.addWidget(self.solo_btn)
         layout.addWidget(self.slider, 1)
         layout.addWidget(self.value_label)
+        layout.addWidget(self.eq_btn)
 
     # ---------- 内部 ----------
     @staticmethod
@@ -171,6 +188,30 @@ class TrackRow(QWidget):
         if not spec.is_group:
             return spec.label
         return ("▸ " if self._collapsed else "▾ ") + spec.label
+
+    # ---------- EQ ----------
+    def set_eq_state(self, params: EqParams | None, expanded: bool = False) -> None:
+        """EQ 芯片的状态：没有 EQ 入口时隐藏；启用/旁通/展开用填充与描边区分。"""
+        self.eq_btn.setVisible(params is not None)
+        if params is None:
+            return
+        self._set_chip_prop("active", params.active)
+        self._set_chip_prop("bypassed", not params.enabled)
+        self._set_chip_prop("expanded", expanded)
+        if not params.enabled:
+            self.eq_btn.setToolTip("5 段参量 EQ（已旁通）")
+        elif params.active:
+            self.eq_btn.setToolTip("5 段参量 EQ（生效中）—— 点击展开调整")
+        else:
+            self.eq_btn.setToolTip("5 段参量 EQ —— 点击展开调整")
+
+    def _set_chip_prop(self, name: str, value: bool) -> None:
+        text = "true" if value else "false"
+        if self.eq_btn.property(name) == text:
+            return
+        self.eq_btn.setProperty(name, text)
+        self.eq_btn.style().unpolish(self.eq_btn)
+        self.eq_btn.style().polish(self.eq_btn)
 
     def set_collapsed(self, collapsed: bool) -> None:
         self._collapsed = bool(collapsed)
@@ -262,6 +303,7 @@ class TrackPanel(QWidget):
     trackChanged = Signal(str, float, bool, bool)     # key, gain, muted, soloed
     trackSelected = Signal(str)
     importRequested = Signal()
+    eqChanged = Signal(str, object)                   # key, EqParams
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -269,6 +311,9 @@ class TrackPanel(QWidget):
         self.current_key: str | None = None
         self._specs: dict[str, RowSpec] = {}
         self._collapsed: set[str] = set()
+        self._eq_key: str | None = None
+        self.eq_editor: EqEditor | None = None
+        self._sample_rate = 44100
 
         self.header = QWidget()
         self.header.setObjectName("trackHeader")
@@ -285,7 +330,7 @@ class TrackPanel(QWidget):
         gain_label.setObjectName("panelCaption")
         gain_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         header_row.addWidget(gain_label, 1)
-        header_row.addSpacing(50)                     # 数值列宽
+        header_row.addSpacing(82)                     # 数值列 44 + 间距 6 + EQ 芯片 26 + 6
 
         self.list_widget = QWidget()
         self.list_layout = QVBoxLayout(self.list_widget)
@@ -315,11 +360,13 @@ class TrackPanel(QWidget):
         self.setMinimumWidth(320)
 
     # ---------- 数据 ----------
-    def set_rows(self, specs: list[RowSpec], *, preview: bool = False) -> None:
+    def set_rows(self, specs: list[RowSpec], *, preview: bool = False,
+                 sample_rate: int = 44100) -> None:
         """按解析结果重建/更新行。键集合不变时只回填数值。
 
         `preview=True` 表示当前只有"原始音频"预览轨（还没分离），显示提示行。
         """
+        self._sample_rate = int(sample_rate) or 44100
         self.empty_state.setVisible(not specs)
         self.list_widget.setVisible(bool(specs))
         self.preview_hint.setVisible(bool(specs) and preview)
@@ -329,6 +376,7 @@ class TrackPanel(QWidget):
             for spec in specs:
                 self.rows[spec.key].set_state(spec.gain_db, spec.muted, spec.soloed)
             self._apply_visibility()
+            self._sync_eq_editor()
             return
 
         self._clear()
@@ -344,6 +392,8 @@ class TrackPanel(QWidget):
             self.trackChanged.emit(k, gain, muted, soloed))
         row.selected.connect(self._on_row_selected)
         row.toggleRequested.connect(self._on_toggle)
+        row.eqRequested.connect(self._toggle_eq)
+        row.set_eq_state(spec.eq, expanded=spec.key == self._eq_key)
         self.rows[spec.key] = row
         self.list_layout.insertWidget(self.list_layout.count() - 1, row)
         if self.current_key is None:
@@ -366,6 +416,79 @@ class TrackPanel(QWidget):
             row.setVisible(not hidden)
             if spec.is_group:
                 row.set_collapsed(key in self._collapsed)
+        # 展开的 EQ 跟着它那一行一起藏起来（组被收起时不该留一块悬浮的编辑器）
+        if self._eq_key is not None:
+            spec = self._specs.get(self._eq_key)
+            if spec is None or any(a in self._collapsed for a in spec.ancestors):
+                self._collapse_eq()
+
+    # ---------- EQ 展开区 ----------
+    def _toggle_eq(self, key: str) -> None:
+        self._on_row_selected(key)
+        if self._eq_key == key:
+            self._collapse_eq()
+        else:
+            self._expand_eq(key)
+
+    def _expand_eq(self, key: str) -> None:
+        spec = self._specs.get(key)
+        row = self.rows.get(key)
+        if spec is None or row is None or spec.eq is None:
+            return
+        if self.eq_editor is None:
+            self.eq_editor = EqEditor(self)
+            self.eq_editor.paramsChanged.connect(self._on_eq_edited)
+        self._eq_key = key
+        self.eq_editor.set_track(key, color_for(key), spec.eq, self._sample_rate,
+                                 depth=spec.depth)
+        # 先把编辑器从布局里摘掉再定位：insertWidget 对"已在布局中的控件"的索引
+        # 语义是移动前的，直接从旧位置挪过去会落到下一行后面
+        self.list_layout.removeWidget(self.eq_editor)
+        self.list_layout.insertWidget(self.list_layout.indexOf(row) + 1,
+                                      self.eq_editor)
+        self.eq_editor.show()
+        self._refresh_eq_chips()
+
+    def _collapse_eq(self) -> None:
+        self._eq_key = None
+        if self.eq_editor is not None:
+            self.list_layout.removeWidget(self.eq_editor)
+            self.eq_editor.hide()
+        self._refresh_eq_chips()
+
+    @property
+    def expanded_eq(self) -> str | None:
+        return self._eq_key
+
+    def _on_eq_edited(self, params: EqParams) -> None:
+        key = self._eq_key
+        if key is None:
+            return
+        spec = self._specs.get(key)
+        if spec is not None:
+            self._specs[key] = replace(spec, eq=params)
+        self._refresh_eq_chips()
+        self.eqChanged.emit(key, params)
+
+    def _sync_eq_editor(self) -> None:
+        """外部数据变化时刷新展开区（值一致就不动，避免打断正在拖动的手感）。"""
+        if self.eq_editor is None or self._eq_key is None:
+            self._refresh_eq_chips()
+            return
+        spec = self._specs.get(self._eq_key)
+        if spec is None or spec.eq is None:
+            self._collapse_eq()
+            return
+        if spec.eq != self.eq_editor.params:
+            self.eq_editor.set_params(spec.eq)
+        self._refresh_eq_chips()
+
+    def _refresh_eq_chips(self) -> None:
+        for key, row in self.rows.items():
+            spec = self._specs.get(key)
+            row.set_eq_state(None if spec is None else spec.eq,
+                             expanded=key == self._eq_key)
+
 
     def _on_row_selected(self, key: str) -> None:
         self.current_key = key
@@ -382,6 +505,7 @@ class TrackPanel(QWidget):
         return None if row is None else (row._gain_db, row._muted, row._soloed)
 
     def _clear(self) -> None:
+        self._collapse_eq()
         for row in self.rows.values():
             self.list_layout.removeWidget(row)
             row.deleteLater()
