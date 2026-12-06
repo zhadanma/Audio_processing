@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from app import APP_NAME, __version__
 from app.separation.models import ModelSpec
-from app.ui import theme
+from app.ui import brand, theme
 
 COMPONENTS = [
     ("PySide6 / Qt", "LGPL-3.0", "界面框架"),
@@ -66,8 +66,12 @@ class AboutDialog(QDialog):
         header.setFont(theme.display_font(26))
         version = QLabel(f"v{__version__}")
         version.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px;")
+        mark = QLabel()
+        mark.setPixmap(brand.mark_pixmap(44))
+        mark.setFixedSize(44, 44)
         title_row = QHBoxLayout()
         title_row.setSpacing(10)
+        title_row.addWidget(mark)
         title_row.addWidget(header)
         title_row.addWidget(version, 0, Qt.AlignmentFlag.AlignBottom)
         title_row.addStretch(1)

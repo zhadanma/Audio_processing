@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import sys
@@ -22,9 +23,10 @@ os.environ.setdefault("PYQTGRAPH_QT_LIB", "PySide6")
 from PySide6.QtCore import QTimer                                 # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox            # noqa: E402
 
+from app import APP_NAME, __version__                             # noqa: E402
 from app.controller import AppController                          # noqa: E402
 from app.settings import SettingsStore, resolve_app_dir           # noqa: E402
-from app.ui import motion                                          # noqa: E402
+from app.ui import brand, motion                                  # noqa: E402
 from app.ui.splash import SplashScreen                            # noqa: E402
 from app.ui.theme import apply_theme                              # noqa: E402
 from app.ui.main_window import MainWindow                         # noqa: E402
@@ -83,6 +85,18 @@ def install_exception_hook(logger: logging.Logger) -> None:
     sys.excepthook = hook
 
 
+def _set_windows_app_id() -> None:
+    """给进程一个独立 AppUserModelID：任务栏把它当独立应用（而不是 python.exe），
+    固定到任务栏、右键菜单与图标都跟着本程序。失败不影响功能。"""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(  # type: ignore[attr-defined]
+            "Remee.Music")
+    except Exception:
+        pass
+
+
 def main() -> int:
     app_dir, used_fallback = resolve_app_dir()
     store = SettingsStore(app_dir)
@@ -92,11 +106,17 @@ def main() -> int:
     if used_fallback:
         logger.warning("默认数据目录不可写，已退到 %s", app_dir)
 
+    _set_windows_app_id()
     app = QApplication(sys.argv)
     apply_theme(app)   # 字体注册 + Fusion + 深色 Palette + 全局 QSS（纯观感，无逻辑）
-    app.setApplicationName("音频分轨处理")
-    app.setOrganizationName("AudioProcessing")
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setOrganizationName("Remee Music")
+    app.setWindowIcon(brand.app_icon())     # 任务栏 / Alt+Tab / 标题栏
+    # 应用内动效开关优先于系统设置（见 app/ui/motion.py）
+    motion.set_enabled(settings.animations)
     install_exception_hook(logger)
+    logger.info("%s v%s 启动", APP_NAME, __version__)
 
     holder: dict[str, object] = {}
 
@@ -123,7 +143,7 @@ def main() -> int:
         splash.show()
         QTimer.singleShot(60, build)
     else:
-        build()          # 系统关闭动画：不展示启动窗，直接出主窗口
+        build()          # 关掉了动效：不展示启动窗，直接出主窗口
 
     code = app.exec()
     # 收尾顺序很重要：PortAudio 必须在 QApplication 之后、解释器退出之前释放，

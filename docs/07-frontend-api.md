@@ -41,6 +41,7 @@
 ```python
 from app.settings import SettingsStore, resolve_app_dir
 from app.controller import AppController
+from app.ui import brand, motion                # ← 图标 + 动效开关
 from app.ui.main_window import MainWindow      # ← 前端替换成自己的窗口
 from app.ui.theme import apply_theme           # ← 设计 token / QSS / 字体 / 中文翻译
 from app.ui.splash import SplashScreen         # ← 可选：启动窗
@@ -51,6 +52,9 @@ settings = store.load()                        # 读 settings.json，损坏时�
 
 app = QApplication(sys.argv)
 apply_theme(app)                               # 必须在建窗口之前；只影响观感
+app.setApplicationName("Remee Music")
+app.setWindowIcon(brand.app_icon())            # 任务栏 / Alt+Tab
+motion.set_enabled(settings.animations)        # 应用内开关优先于系统设置
 
 holder = {}
 
@@ -77,8 +81,13 @@ sd._terminate()
 
 - `SplashScreen.finish(window)` 会调用 `window.show()`；窗口若实现了 `play_entrance()`，
   启动窗还会触发它做分层入场。换前端时这两个方法都可省略（只 `window.show()` 也行）。
-- 系统关闭「显示动画」时（`app/ui/motion.py`），启动窗与入场动画自动跳过，直接显示主窗口。
+- **动效开关在应用内**（`Settings.animations`，默认开）：`motion.set_enabled()` 之后
+  `motion.animations_enabled()` 只看这个开关，**不再受 Windows「动画效果」影响**——
+  之前正是系统那个开关被关掉，导致启动窗、入场、空态漂移全部静默消失。
 - 主窗口关闭时会 `controller.shutdown()` 并停掉波形/空态定时器，外部不要再重复调用。
+- 图标资源：`app/ui/assets/app.ico`（多尺寸）+ `app.png` + `app_mark.svg`，
+  统一由 `scripts/make_icon.py` 从 `app/ui/brand.py` 生成；`brand.mark_pixmap()` /
+  `brand.draw_bars()` 供启动窗与关于页复用（同一份几何，不会走样）。
 
 ### 1.2 `AppController.__init__` 签名
 
@@ -431,7 +440,7 @@ class PeakEnvelope:
 | `ModelStatus` | `spec`（`key/name/purpose/files/wired/license_note`）、`ready`、`problems`、`size_bytes`；`summary()` 返回"就绪/缺失/异常/未接入" | 模型管理页 |
 | `CheckResult` | `key, label, level("ok"/"warn"/"fail"), detail, action`、`ok` | 自检页（`action` 是给用户的修复建议） |
 | `UsageItem` | `key, label, path, size_bytes, files, kind("node"/"original"/"exports"/"cache"/"other"), removable` | 磁盘占用页 |
-| `Settings` | `device, output_device, models_dir, ffmpeg_path, recent_projects, master_volume_db, peak_normalize, follow_playhead, selfcheck_done` | 设置页 |
+| `Settings` | `device, output_device, models_dir, ffmpeg_path, recent_projects, master_volume_db, peak_normalize, follow_playhead, animations, selfcheck_done` | 设置页（`animations` = 启动窗/入场/空态漂移，默认 `True`） |
 
 ### 5.7 导出格式表（`app.core.mixdown.FORMATS`）
 
@@ -657,6 +666,9 @@ controller.start_export(controller.project_store.dir / "exports", "flac",
 | 文件 | 内容 |
 |---|---|
 | `app/ui/main_window.py` | 菜单、工具栏、状态栏、信号接线、动作启用逻辑 |
+| `app/ui/brand.py` | 品牌：应用图标（`app_icon()`）、标记渲染（`mark_pixmap()` / `draw_bars()`）、SVG 母版 |
+| `app/ui/motion.py` | 动效开关：应用内设置优先，系统「动画效果」只作兜底 |
+| `app/ui/splash.py` | 启动窗：品牌标记 + 字标 + 两条漂移波线 + 进度线，可点击跳过 |
 | `app/ui/track_panel.py` | 轨道行（名称/M/S/增益/EQ 芯片）、组行折叠、EQ 手风琴展开、中文名映射 `STEM_LABELS` |
 | `app/ui/eq_curve.py` | 自绘 EQ 曲线：对数频率轴、5 个可拖节点、滚轮改 Q、双击归零、方向键微调 |
 | `app/ui/eq_editor.py` | 行内展开区：段选择芯片 + 频率/增益/Q 数值框 + 旁通/重置 |

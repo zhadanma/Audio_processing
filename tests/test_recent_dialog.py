@@ -115,6 +115,7 @@ def test_recent_menu_has_manager_entry(tmp_path, qapp):
 def test_window_resets_after_current_project_deleted(tmp_path, qapp):
     """删除当前项目后，窗口回到空状态（标题、轨道、按钮可用性）。"""
     from app.project.project_store import ProjectStore
+    from app import APP_NAME
     from app.project.schema import SourceInfo
 
     store_dir, project = ProjectStore.create(
@@ -129,7 +130,7 @@ def test_window_resets_after_current_project_deleted(tmp_path, qapp):
     try:
         assert "Alpha" in window.windowTitle()
         assert controller.delete_project(store_dir.dir) is True
-        assert window.windowTitle() == "音频分轨处理"
+        assert window.windowTitle() == APP_NAME
         assert window.track_panel.rows == {}
         assert window.act_separate.isEnabled() is False
         assert window.act_export.isEnabled() is False

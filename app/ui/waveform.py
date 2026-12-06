@@ -323,6 +323,10 @@ class WaveformView(pg.PlotWidget):
     def set_follow(self, follow: bool) -> None:
         self._follow = bool(follow)
 
+    def refresh_motion(self) -> None:
+        """动效开关变化后重新决定空态漂移是否运行（有音轨时永远停表）。"""
+        self.empty_overlay.set_running(not self._tracks)
+
     # ---------- 循环区间（FR-306） ----------
     def set_loop(self, start_s: float, end_s: float) -> None:
         """在波形上标出 A/B 循环区间；参数非法时清除标记。"""

@@ -1,6 +1,6 @@
 # 开发文档索引
 
-音乐分轨处理桌面应用：导入歌曲 → AI 分离乐器分轨 → 逐轨调节音量/静音/独奏 → 重新导出混音。全部本地离线运行。
+Remee Music：音乐分轨处理桌面应用。导入歌曲 → AI 分离乐器分轨 → 逐轨调节音量/静音/独奏/5 段 EQ → 重新导出混音。全部本地离线运行。
 
 ## 文档
 
@@ -14,7 +14,7 @@
 | [quality-log](quality-log.md) | 模型版本、耗时、显存、听感与技术结论的追加记录 | 持续更新 |
 | [model-manifest](model-manifest.md) | 模型来源、体积、SHA256、许可状态与重新获取方式 | 持续更新 |
 | [05 内置运行时](05-runtime.md) | 项目内 Python 运行时、依赖、ffmpeg、模型与推理引擎的布局与重建 | 持续更新 |
-| [07 前端接口文档](07-frontend-api.md) | UI 与应用层（`AppController`）的完整契约：信号、方法、数据结构、状态机、波形性能红线 | v1.1 2026-12-04 |
+| [07 前端接口文档](07-frontend-api.md) | UI 与应用层（`AppController`）的完整契约：信号、方法、数据结构、状态机、波形性能红线 | v1.2 2026-12-06 |
 | [08 前端重设计](08-frontend-redesign-plan.md) | 参照 Unicorn Studio 的视觉语言、token、动效与文件改动清单 | v2.0 2026-12-04 |
 | [09 分轨 EQ 方案](09-stem-eq-plan.md) | 5 段参量 EQ 的 DSP、数据模型、行内展开 UI、导出一致性与测试计划 | **v1.1 已实施** |
 
@@ -52,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1
 **跑测试 / 验证**
 
 ```powershell
-.\runtime\python\python.exe -m pytest -q                       # 256 个单元测试
+.\runtime\python\python.exe -m pytest -q                       # 272 个单元测试
 $env:QT_QPA_PLATFORM='offscreen'
 .\runtime\python\python.exe -u scripts\qa_check.py             # QA 清单（约 5 分钟）
 .\runtime\python\python.exe -u scripts\audio_device_check.py   # 声卡自检
@@ -75,11 +75,28 @@ $env:QT_QPA_PLATFORM='offscreen'
   行尾 `EQ` 芯片点开即在行下方展开（手风琴），曲线可直接拖节点；
   参数随项目保存，播放实时生效（50 ms 平滑），混音与单轨导出带同一套 EQ；
   6 轨带 EQ 渲染 0.25 ms/块，播放 0 欠载（详见 [09](09-stem-eq-plan.md)）
+- **Remee Music 品牌**（2026-12-06）：改名 + 新应用图标（白 R + 亮靛蓝三条电平，
+  深色圆角方块），启动窗改为品牌开场（标记淡入、三条电平依次点亮、字标浮现）；
+  动效改为**应用内开关**（默认开，不再被 Windows「动画效果」静默关掉）；
+  图标由 `scripts/make_icon.py` 从 `app/ui/brand.py` 生成 16–256 多尺寸 .ico
 - **尚未完成**：PyInstaller 打包 spike（M1 任务 10）、多首歌曲的人工听感验收
 
 ## 版本
 
-当前 **v0.6.0**（M1 + M2 完成，M3 收尾，前端重设计 v2 + 未分离预览轨 + 分轨 5 段 EQ）。
+当前 **v0.7.0**（M1 + M2 完成，M3 收尾，前端重设计 v2 + 未分离预览轨 + 5 段 EQ + Remee Music 品牌）。
+
+## 2026-12-06 Remee Music 品牌与启动动效
+
+- ✅ **改名**：应用名/窗口标题/关于页/启动窗统一为 **Remee Music**；数据目录仍沿用
+  `%LOCALAPPDATA%\AudioProcessing`，已有项目与设置不用迁移
+- ✅ **应用图标**：白 R + 字母空腔里的三条靛蓝电平，深色圆角方块底；
+  16/24 px 自动换成简化版（去细电平、笔画加粗），其余 32–256 px 保留完整标记
+- ✅ **启动窗**：品牌标记淡入 → 三条电平依次点亮 → 字标「Remee Music」浮现 →
+  两条漂移波线 + 进度线；点击/按键可跳过
+- ✅ **启动动效"消失"的根因**：Windows `SPI_GETCLIENTAREAANIMATION = 0`（系统
+  「动画效果」关着），旧逻辑据此跳过启动窗、入场动画和空态漂移。现在改为
+  应用内开关（默认开）优先，系统设置只作兜底；设置页可关
+- ✅ **顺手修**：运行中关掉动效时空态计时器没停（`set_running` 只 start 不 stop）
 
 ## 2026-12-06 分轨 5 段 EQ
 

@@ -838,3 +838,56 @@ t=6.0s pos=0.19 mixer=0.21 queue=0 renderer_alive=False underruns=240
 - 全量 **256 个单测通过**（新增 50 个：DSP/一致性/数据/导出 32 + 界面/接线 18）。
 - 截图核对：展开态、收起态、窄面板、单独曲线大图（`.scratch/eq_window.png` 等）。
 
+---
+
+## 2026-12-06 Remee Music 品牌、图标与"启动动效消失"排查
+
+**现象**
+
+1. 启动时看不到启动窗动画；
+2. 主界面右侧空态的漂移波线也不动了（只剩静态一帧）；
+3. 主窗口入场（分层淡入）没有。
+
+**根因（不是代码回归）**
+
+`motion.animations_enabled()` 读 Windows 的 `SPI_GETCLIENTAREAANIMATION`，本机实测
+`ok=1, value=0` —— 系统「辅助功能 → 视觉效果 → 动画效果」是关的。这一个开关同时控制三处：
+
+| 位置 | 关闭时的行为 |
+|---|---|
+| `app/main.py` | 不显示启动窗，直接构建主窗口 |
+| `MainWindow.play_entrance()` | 直接 `setWindowOpacity(1.0)` 并返回 |
+| `WaveBackdrop.set_running()` | 只画静态一帧，不启动 30 fps 计时器 |
+
+**修复：应用内开关优先**
+
+- 新增 `Settings.animations`（默认 **True**）与「设置 → 启动与界面动效」复选框；
+- `app/ui/motion.py` 增加 `set_enabled()` 覆盖层：有应用内设置就只看它，
+  没有（或显式设为 `None`）才回落到系统值；
+- `main.py` 在显示启动窗之前 `motion.set_enabled(settings.animations)`；
+  改设置后 `MainWindow` 立即调用 `motion.set_enabled()` + `waveform.refresh_motion()`。
+- 顺带修一个真 bug：运行中把动效关掉时，`WaveBackdrop.set_running(True)` 只更新静态帧、
+  **没有停掉已经在跑的计时器**，动画会继续飘。现在会先 `stop()`。
+
+**品牌与图标**
+
+- 图标：白 R（笔画 82、圆头）+ R 空腔里三条靛蓝电平，深色圆角方块（半径 112）+
+  8% 白发丝边，与界面同一套配色。16/24 px 用简化版（去细电平、笔画 94/88），
+  避免小尺寸糊成一团。
+- 单一源：几何写在 `app/ui/brand.py`，`scripts/make_icon.py` 从同一份 SVG 生成
+  `app.ico`（16/20/24/32/40/48/64/128/256，PNG-in-ICO）与 `app.png`(512)、`app_mark.svg`。
+  启动窗/关于页用 `brand.mark_pixmap()` / `brand.draw_bars()`，不会和任务栏图标走样。
+- 启动窗（520×320）：标记淡入 200 ms → 三条电平自下而上依次点亮（300 ms 起，
+  间隔 110 ms，单条 420 ms）→ 字标「Remee Music」+ 副题在 140–620 ms 淡入 →
+  两条漂移波线 + 底部进度线；点击/按键跳过、1.5 s 后淡出交棒。
+
+**验证**
+
+- 启动窗按 0.10 / 0.35 / 0.75 / 1.30 s 四帧截图核对，电平条与字标的时序正确；
+- 关于页显示标记 + 「Remee Music v0.7.0」；
+- 真实启动（含预热线程）连跑 9 s 无异常，日志出现 `Remee Music v0.7.0 启动`；
+- 全量 **272 个单测通过**（新增 16 个：品牌/图标 6、动效开关 5、启动窗品牌 3、
+  设置与对话框 2）；`.ico` 在 Qt 里能读出 9 个尺寸。
+- 环境观察：本机 `%LOCALAPPDATA%` 不可写，应用按设计退到
+  `<工作区>\AudioProcessing`（日志与项目都在这里），不影响功能。
+

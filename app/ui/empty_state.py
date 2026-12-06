@@ -39,7 +39,10 @@ class WaveBackdrop(QWidget):
             if not self._timer.isActive():
                 self._timer.start()
         else:
-            self.update()          # 静态一帧：点阵 + 固定相位的波线
+            # 动效关掉（或运行中改设置）：停表，只留静态一帧
+            if self._timer.isActive():
+                self._timer.stop()
+            self.update()
 
     def _tick(self) -> None:
         self._phase += 0.012

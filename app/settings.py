@@ -4,6 +4,9 @@
 - 全局设置与项目分离，项目自包含，设置只存"这台机器"的偏好；
 - 写入使用临时文件 + 原子替换，避免异常退出把设置写坏；
 - 读取失败一律回退到默认值，不让配置损坏阻塞启动。
+
+注：应用已改名 Remee Music，但**数据目录仍叫 AudioProcessing**——里面是用户的
+设置与全部项目，改名会让人"项目全没了"。改名时只需改显示名，磁盘布局不动。
 """
 from __future__ import annotations
 
@@ -59,6 +62,7 @@ class Settings:
     master_volume_db: float = 0.0        # 主音量                  (FR-305)
     peak_normalize: bool = True           # 导出默认峰值归一化      (FR-501)
     follow_playhead: bool = True          # 波形跟随播放头          (FR-402)
+    animations: bool = True              # 启动窗/入场/空态动效（应用内开关优先于系统）
     selfcheck_done: bool = False          # 是否已完成首次运行自检  (FR-801)
 
     def models_path(self, app_dir: Path) -> Path:

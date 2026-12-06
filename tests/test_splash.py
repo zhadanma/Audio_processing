@@ -58,3 +58,18 @@ def test_no_animation_path_shows_window_at_once(qapp, monkeypatch):
 def test_splash_is_frameless(qapp):
     splash = SplashScreen()
     assert bool(splash.windowFlags() & Qt.WindowType.FramelessWindowHint)
+
+
+def test_splash_shows_the_new_brand(qapp):
+    splash = SplashScreen()
+    assert splash.windowTitle() == "Remee Music"
+    assert not splash.windowIcon().isNull()          # 任务栏图标跟着换
+
+
+def test_splash_paints_with_the_mark(qapp):
+    """画一帧：标记/电平条/字标都走同一条绘制路径，不能抛异常。"""
+    splash = SplashScreen()
+    splash._started = time.monotonic() - 0.6          # 让电平条和字标都进入画面
+    pixmap = splash.grab()
+    assert not pixmap.isNull()
+    assert pixmap.size().width() == 520 and pixmap.size().height() == 320

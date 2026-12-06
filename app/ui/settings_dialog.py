@@ -92,6 +92,12 @@ class SettingsDialog(QDialog):
         self.follow_check = QCheckBox("波形跟随播放头滚动")
         self.follow_check.setChecked(settings.follow_playhead)
 
+        self.animations_check = QCheckBox("启动与界面动效（启动窗、入场、空态漂移）")
+        self.animations_check.setChecked(settings.animations)
+        self.animations_check.setToolTip(
+            "默认开启，且不受 Windows「动画效果」开关影响。\n"
+            "关掉后直接显示主窗口，空态背景保持静态。")
+
         form = QFormLayout()
         form.addRow("分离设备", self.device_combo)
         form.addRow("音频输出", self.output_combo)
@@ -99,7 +105,7 @@ class SettingsDialog(QDialog):
         form.addRow("ffmpeg", ffmpeg_row)
 
         tip = QLabel("设置保存在本机（%LOCALAPPDATA%\\AudioProcessing\\settings.json），"
-                     "不随项目移动。")
+                     "不随项目移动。目录名沿用旧版，改名不影响已有项目。")
         tip.setWordWrap(True)
         tip.setStyleSheet("color: #8A93A6;")
 
@@ -112,6 +118,7 @@ class SettingsDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(self.normalize_check)
         layout.addWidget(self.follow_check)
+        layout.addWidget(self.animations_check)
         layout.addWidget(tip)
         layout.addWidget(buttons)
 
@@ -139,4 +146,5 @@ class SettingsDialog(QDialog):
             ffmpeg_path=self.ffmpeg_edit.text().strip() or None,
             peak_normalize=self.normalize_check.isChecked(),
             follow_playhead=self.follow_check.isChecked(),
+            animations=self.animations_check.isChecked(),
         )

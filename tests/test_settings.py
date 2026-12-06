@@ -45,6 +45,30 @@ def test_models_path_defaults_under_app_dir(tmp_path):
     s2 = Settings(models_dir=str(tmp_path / "custom"))
     assert s2.models_path(tmp_path) == tmp_path / "custom"
 
+
+def test_animations_defaults_on_and_roundtrips(tmp_path):
+    assert Settings().animations is True
+    store = SettingsStore(app_dir=tmp_path)
+    store.save(Settings(animations=False))
+    assert store.load().animations is False
+
+
+def test_old_settings_without_animations_default_to_on(tmp_path):
+    store = SettingsStore(app_dir=tmp_path)
+    store.app_dir.mkdir(parents=True, exist_ok=True)
+    store.path.write_text(json.dumps({"device": "cpu"}), encoding="utf-8")
+    assert store.load().animations is True
+
+
+def test_settings_dialog_edits_animations(qapp):
+    from app.ui.settings_dialog import SettingsDialog
+
+    dialog = SettingsDialog(Settings(animations=False))
+    assert dialog.animations_check.isChecked() is False
+    dialog.animations_check.setChecked(True)
+    assert dialog.updated_settings().animations is True
+    dialog.close()
+
 def test_resolve_app_dir_prefers_writable(tmp_path):
     from app.settings import resolve_app_dir
     path, fallback = resolve_app_dir(tmp_path / "data")

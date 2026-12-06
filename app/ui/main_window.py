@@ -36,11 +36,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app import APP_NAME
 from app.controller import AppController
 from app.core.mix_params import SOURCE_KEY, ResolvedMix
 from app.core.mixdown import default_export_path
 from app.settings import Settings
-from app.ui import icons, motion, theme
+from app.ui import brand, icons, motion, theme
 from app.ui.about_dialog import AboutDialog
 from app.ui.export_dialog import ExportDialog
 from app.ui.selfcheck_dialog import SelfcheckDialog
@@ -277,7 +278,8 @@ class MainWindow(QMainWindow):
         self._peaks_loader: PeakLoader | None = None
         self._loop_a: float | None = None
         self._loop_b: float | None = None
-        self.setWindowTitle("音频分轨处理")
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(brand.app_icon())
         self.resize(1360, 840)
 
         self._build_actions()
@@ -736,6 +738,9 @@ class MainWindow(QMainWindow):
         new_settings = dialog.updated_settings()
         self.settings = new_settings
         self.waveform.set_follow(new_settings.follow_playhead)
+        # 动效开关是应用内优先级：改完立即作用于空态（启动窗/入场下次启动生效）
+        motion.set_enabled(new_settings.animations)
+        self.waveform.refresh_motion()
         if self.controller is not None:
             self.controller.apply_settings(new_settings)
 
@@ -808,7 +813,7 @@ class MainWindow(QMainWindow):
         self.act_export.setEnabled(bool(project.stems))
         self.act_usage.setEnabled(True)
         self._refresh_drum_action()
-        self.setWindowTitle(f"音频分轨处理 — {project.name}")
+        self.setWindowTitle(f"{APP_NAME} — {project.name}")
         self.transport.set_duration(project.source.duration_s)
         self.transport.set_position(0.0)
         self._loop_a = self._loop_b = None
@@ -817,7 +822,7 @@ class MainWindow(QMainWindow):
 
     def _reset_to_empty(self) -> None:
         """项目被关闭/删除后回到"没有项目"的状态（窗口仍可继续导入）。"""
-        self.setWindowTitle("音频分轨处理")
+        self.setWindowTitle(APP_NAME)
         self.transport.set_duration(0.0)
         self.transport.set_position(0.0)
         self.transport.set_playing(False)
