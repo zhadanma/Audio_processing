@@ -64,7 +64,8 @@ def find_ffmpeg(manual_path: str | None = None) -> Path:
     return exe
 
 
-def probe(path: Path, manual_ffmpeg: str | None = None) -> MediaInfo:
+def probe(path: Path, manual_ffmpeg: str | None = None,
+          timeout_s: float = 120.0) -> MediaInfo:
     """用 ffprobe 读取媒体信息；文件损坏或格式不支持时抛出带原因的错误。"""
     probe_exe = find_binary(PROBE_EXE, manual_ffmpeg)
     if probe_exe is None:
@@ -72,7 +73,11 @@ def probe(path: Path, manual_ffmpeg: str | None = None) -> MediaInfo:
         raise FFmpegMissing("未找到 ffprobe，无法读取音频信息")
     cmd = [str(probe_exe), "-v", "error", "-print_format", "json",
            "-show_format", "-show_streams", str(path)]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        raise ValueError(
+            f"读取音频信息超时（>{timeout_s:.0f}s）：{Path(path).name}") from None
     if proc.returncode != 0:
         raise ValueError(f"无法解析音频文件（可能已损坏或格式不支持）：{proc.stderr.strip()[:300]}")
 
@@ -92,13 +97,20 @@ def probe(path: Path, manual_ffmpeg: str | None = None) -> MediaInfo:
 
 
 def decode_to_wav(src: Path, dst: Path, manual_ffmpeg: str | None = None,
-                  sample_rate: int = 44100) -> Path:
-    """用 ffmpeg 解码成 32-bit float WAV（44.1 kHz 立体声），供后续统一处理。"""
+                  sample_rate: int = 44100, timeout_s: float = 1800.0) -> Path:
+    """用 ffmpeg 解码成 32-bit float WAV（44.1 kHz 立体声），供后续统一处理。
+
+    带超时：ffmpeg 偶尔会卡在坏文件上，卡死会把整个导入（同步调用）一起拖住。
+    """
     ffmpeg = find_ffmpeg(manual_ffmpeg)
     dst.parent.mkdir(parents=True, exist_ok=True)
     cmd = [str(ffmpeg), "-y", "-v", "error", "-i", str(src),
            "-vn", "-ac", "2", "-ar", str(sample_rate), "-c:a", "pcm_f32le", str(dst)]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        raise ValueError(
+            f"音频解码超时（>{timeout_s / 60:.0f} 分钟）：{Path(src).name}") from None
     if proc.returncode != 0 or not dst.exists():
         raise ValueError(f"音频解码失败：{proc.stderr.strip()[:300]}")
     return dst

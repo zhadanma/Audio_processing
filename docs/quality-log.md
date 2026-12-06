@@ -891,3 +891,56 @@ t=6.0s pos=0.19 mixer=0.21 queue=0 renderer_alive=False underruns=240
 - 环境观察：本机 `%LOCALAPPDATA%` 不可写，应用按设计退到
   `<工作区>\AudioProcessing`（日志与项目都在这里），不影响功能。
 
+---
+
+## 2026-12-06 依赖审查 / 代码复审 / 许可整理（v0.8.0）
+
+**模型清单瘦身**
+
+- 删除两个从未接入适配器的模型：`htdemucs_6s`（52.4 MB，MIT）与
+  `bs_roformer_ep317`（609.7 MB，许可未标注），省 **662 MB**。
+- `build_registry()` 只保留真正参与分离的两个模型；模型状态页不再出现「未接入」条目。
+- 历史评估结论保留在 04/quality-log，不篡改。
+
+**依赖审查（自动 + 人工）**
+
+- 脚本扫描 `app/` 与 `scripts/` 的全部 import，与 `pyproject.toml` 比对：
+  **没有未声明的第三方导入**；13 个声明依赖（beartype、demucs、einops、julius、
+  openunmix、dora-search、ml_collections、PyYAML、tqdm、lameenc、torchaudio、
+  rotary-embedding-torch）只被内置 MSST 推理**子进程**使用，不是应用直接导入——
+  这正是它们在 `app/` 里"看起来没用到"的原因。
+- 版本锁定核对：`requirements.lock.txt` 与实际安装一致（torch/torchaudio 仅带
+  `+cu130` 本地版本后缀）。
+- 许可信息按 `importlib.metadata` 的 `License-Expression` 逐个核对，
+  修正了两处原先不准确的声明：
+  - FFmpeg 内置构建是 **`--enable-version3` + 未启用 `--enable-gpl`** → LGPL-3.0-or-later
+    （原文档写 LGPL-2.1-or-later）；
+  - Qt/PySide6 是 **LGPL-3.0-only**（三选一里本项目按 LGPL 使用）。
+  - 另核实：soxr / lameenc = LGPL；libsndfile = LGPL-2.1；torch = BSD-3 + 若干第三方。
+
+**代码复审发现并修复**
+
+| 问题 | 影响 | 修复 |
+|---|---|---|
+| `subprocess.run` 无 `timeout`（ffprobe / 解码 / MP3 编码） | 坏文件或异常环境下 ffmpeg 卡住，导入（同步）和导出线程会**永久挂起**，取消按钮也无效 | probe 120 s、解码 30 min、编码 30 min 超时，转为可读错误并清理临时文件 |
+| 同名项目重新导入 | 新 `project.json` 不含旧节点，旧 `stems/` 文件无人引用却继续占几百 MB | `create(overwrite=True)` 清 `stems/`、`cache/`（保留 `original/`、`exports/`） |
+| 磁盘占用「其他」行 | 文件数显示成全项目总数 | 改为 `总数 - 已统计` |
+| soundfile 失败转 ffmpeg | 真正的失败原因被吞掉，只剩"缺 ffmpeg" | 补 `log.debug(..., exc_info=True)` |
+
+**许可与文档**
+
+- 新增 `LICENSE`（PolyForm Noncommercial 1.0.0，含用户内容版权与免责条款）、
+  `THIRD-PARTY-NOTICES.md`、`licenses/`（9 份许可全文，由 `scripts/fetch_licenses.py`
+  从 SPDX 逐字拉取）、`README.md`、`CHANGELOG.md`、`CONTRIBUTING.md`。
+- 关于页新增「许可与法律」页签（非商业许可、用户内容归用户、风险与免责）。
+- 明确写入：个人业余作品、不提供商业保障、不保证稳定、免费不等于可商用；
+  模型权重不在代码许可范围内且 `sw6` 许可仍为 `unknown`。
+
+**验证**
+
+- **283 个单测通过**（新增 11 个：许可文件/README 结构/关于页法律页签 6、
+  ffmpeg 超时 2、重新导入清理 1、磁盘占用文件数 1、MP3 编码超时 1）。
+- e2e 冒烟 PASS（导入 → 6 轨分离 → 混音 → 导出）；QA 清单 12 PASS + 1 N-A。
+- 依赖审查脚本与结果已固化（`.scratch/dep_audit.py`，仅在开发期使用）。
+
+

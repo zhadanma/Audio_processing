@@ -46,3 +46,36 @@ def test_manual_path_file_is_accepted(tmp_path, monkeypatch):
     exe = tmp_path / mod.EXE
     exe.write_bytes(b"stub")
     assert mod.find_binary("ffmpeg", str(exe)).resolve() == exe.resolve()
+
+
+def test_probe_timeout_is_reported_as_value_error(tmp_path, monkeypatch):
+    """ffprobe 卡住时不能把导入永久挂住。"""
+    import subprocess
+
+    probe = tmp_path / "ffprobe.exe"
+    probe.write_bytes(b"stub")
+    monkeypatch.setattr(mod, "find_binary", lambda *args, **kwargs: probe)
+
+    def boom(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="ffprobe", timeout=1)
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    with pytest.raises(ValueError) as excinfo:
+        mod.probe(tmp_path / "song.wav")
+    assert "超时" in str(excinfo.value)
+
+
+def test_decode_timeout_is_reported_as_value_error(tmp_path, monkeypatch):
+    import subprocess
+
+    ffmpeg = tmp_path / "ffmpeg.exe"
+    ffmpeg.write_bytes(b"stub")
+    monkeypatch.setattr(mod, "find_ffmpeg", lambda *args, **kwargs: ffmpeg)
+
+    def boom(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="ffmpeg", timeout=1)
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    with pytest.raises(ValueError) as excinfo:
+        mod.decode_to_wav(tmp_path / "song.mp3", tmp_path / "out.wav")
+    assert "超时" in str(excinfo.value)

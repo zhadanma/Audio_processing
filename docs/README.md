@@ -2,7 +2,17 @@
 
 Remee Music：音乐分轨处理桌面应用。导入歌曲 → AI 分离乐器分轨 → 逐轨调节音量/静音/独奏/5 段 EQ → 重新导出混音。全部本地离线运行。
 
-## 文档
+## 项目级文档（仓库根目录）
+
+| 文件 | 内容 |
+|---|---|
+| [README](../README.md) | 面向使用者的总说明：功能、系统/硬件要求、快速开始、使用流程、配置、FAQ、开发测试、贡献、许可声明 |
+| [LICENSE](../LICENSE) | 项目许可（PolyForm Noncommercial 1.0.0）+ 用户内容版权与免责条款 |
+| [THIRD-PARTY-NOTICES](../THIRD-PARTY-NOTICES.md) | 第三方组件清单、版本、许可与 LGPL 义务；许可全文在 [`licenses/`](../licenses/) |
+| [CHANGELOG](../CHANGELOG.md) | 变更日志（Keep a Changelog 格式） |
+| [CONTRIBUTING](../CONTRIBUTING.md) | 贡献指南：Issue/PR 流程、代码规范、测试要求、提交信息 |
+
+## 设计与过程文档
 
 | 文档 | 内容 | 状态 |
 |---|---|---|
@@ -23,11 +33,14 @@ Remee Music：音乐分轨处理桌面应用。导入歌曲 → AI 分离乐器�
 ## 关键决策速览
 
 - **形态**：Windows 11 桌面应用，Python 3.12 + PySide6（Qt6）
-- **分离**：一级 **6 轨 BS-RoFormer**（人声/鼓/贝斯/吉他/钢琴/其他），六轨求和残差 -30.2 dB；`htdemucs_6s` 与 2 轨级联作为回退/实验分支
+- **分离**：一级 **6 轨 BS-RoFormer**（人声/鼓/贝斯/吉他/钢琴/其他），六轨求和残差 -30.2 dB；
+  M0 评估过的 htdemucs_6s 与 2 轨级联已于 2026-12-06 连同权重移除（省 ~660 MB）
 - **细分**：DrumSep 拆鼓（4 轨，与 FR-204 的 6 轨不符）；Karaoke 未验证
-- **播放**：sounddevice 实时多轨混音，逐轨增益/静音/独奏零成本生效
+- **播放**：sounddevice 实时多轨混音，逐轨增益/静音/独奏/5 段 EQ 零成本生效
 - **存储**：FLAC stem 文件 + 自包含项目文件夹（`project.json`）
 - **导出**：WAV/FLAC（MP3 视 ffmpeg 可用性），播放与导出共用同一混音数学
+- **许可**：项目代码/文档按 PolyForm Noncommercial 1.0.0（非商业免费，商用需授权），
+  详见根目录 [LICENSE](../LICENSE) 与 [THIRD-PARTY-NOTICES](../THIRD-PARTY-NOTICES.md)
 
 ## 运行方式
 
@@ -52,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1
 **跑测试 / 验证**
 
 ```powershell
-.\runtime\python\python.exe -m pytest -q                       # 272 个单元测试
+.\runtime\python\python.exe -m pytest -q                       # 283 个单元测试
 $env:QT_QPA_PLATFORM='offscreen'
 .\runtime\python\python.exe -u scripts\qa_check.py             # QA 清单（约 5 分钟）
 .\runtime\python\python.exe -u scripts\audio_device_check.py   # 声卡自检

@@ -224,3 +224,23 @@ def test_mix_export_restores_peak_scale(tmp_path):
     export_mix(resolve_mix(project, tmp_path), out, "wav24", normalize_peak=False)
     data, _ = sf.read(str(out), dtype="float32")
     assert np.allclose(data, 0.6, atol=1e-3)
+
+
+def test_mp3_encode_timeout_fails_instead_of_hanging(tmp_path, monkeypatch):
+    """ffmpeg 卡住时导出线程必须失败退出，不能永远挂着。"""
+    import subprocess
+
+    from app.core import mixdown as md
+
+    src = tmp_path / "render.wav"
+    src.write_bytes(b"x")
+    monkeypatch.setattr(md, "_copy_with_scale", lambda *args, **kwargs: None)
+
+    def boom(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="ffmpeg", timeout=1)
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    with pytest.raises(ExportFailed) as excinfo:
+        md._write_mp3(src, tmp_path / "out.mp3", 1.0, tmp_path / "ffmpeg.exe")
+    assert "超时" in str(excinfo.value)
+

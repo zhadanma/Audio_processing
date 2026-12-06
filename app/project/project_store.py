@@ -45,6 +45,12 @@ class ProjectStore:
         project_dir = Path(parent_dir) / safe_dir_name(name)
         if project_dir.exists() and any(project_dir.iterdir()) and not overwrite:
             raise ProjectError(f"目录已存在且非空：{project_dir}")
+        if overwrite and (project_dir / PROJECT_FILE).exists():
+            # 同名项目重新导入：新 project.json 里没有任何 stem 节点，
+            # 旧分轨/缓存就成了没人引用的"隐形占用"（一个项目能有几百 MB）。
+            # 只清这两个目录；original/ 与 exports/ 是用户文件，不动。
+            for sub in ("stems", "cache"):
+                shutil.rmtree(project_dir / sub, ignore_errors=True)
         for sub in SUBDIRS:
             (project_dir / sub).mkdir(parents=True, exist_ok=True)
 

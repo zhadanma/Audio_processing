@@ -66,3 +66,19 @@ def test_usage_sorted_by_size(tmp_path):
                "small": StemNode(model_id="small", files={"b": "stems/small/b.flac"})})
     items = [i for i in project_usage(project, tmp_path) if i.kind == "node"]
     assert [i.key for i in items] == ["big", "small"]
+
+
+def test_other_row_does_not_double_count_files(tmp_path):
+    """「其他」那一行的文件数应该是剩余量，不是全项目总数。"""
+    write(tmp_path / "stems" / "a.flac")
+    write(tmp_path / "exports" / "mix.wav")
+    (tmp_path / "project.json").write_text("{}", encoding="utf-8")
+    project = Project(name="S", source=SourceInfo(
+        path="x", sha256="0" * 64, duration_s=1.0, sample_rate=SR, channels=2),
+        stems={"a": StemNode(model_id="a", files={"a": "stems/a.flac"})})
+    items = project_usage(project, tmp_path)
+    other = next(i for i in items if i.kind == "other")
+    counted = sum(i.files for i in items if i.kind != "other")
+    total_files = dir_size(tmp_path)[1]
+    assert other.files == max(0, total_files - counted)
+    assert other.files < total_files

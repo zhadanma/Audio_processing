@@ -23,18 +23,46 @@ from app.separation.models import ModelSpec
 from app.ui import brand, theme
 
 COMPONENTS = [
-    ("PySide6 / Qt", "LGPL-3.0", "界面框架"),
+    ("PySide6 / Qt", "LGPL-3.0-only", "界面框架（动态链接，未修改）"),
     ("pyqtgraph", "MIT", "波形绘制"),
-    ("numpy", "BSD-3-Clause", "数值运算"),
-    ("soundfile / libsndfile", "BSD-3-Clause / LGPL-2.1", "FLAC/WAV 读写"),
-    ("sounddevice / PortAudio", "MIT", "音频输出"),
+    ("numpy / scipy", "BSD-3-Clause", "数值运算 / 数字滤波（EQ）"),
+    ("soundfile + libsndfile", "BSD-3-Clause / LGPL-2.1", "FLAC/WAV 读写"),
+    ("sounddevice + PortAudio", "MIT", "音频输出"),
+    ("soxr", "LGPL-2.1-or-later", "重采样"),
     ("PyTorch / torchaudio", "BSD-3-Clause", "模型推理"),
     ("MSST", "MIT", "分离推理引擎（vendor/msst）"),
     ("Demucs（htdemucs 结构）", "MIT", "DrumSep 的模型结构"),
-    ("FFmpeg（静态构建）", "LGPL-2.1-or-later", "解码与 MP3 编码"),
+    ("FFmpeg（静态构建，未启用 GPL）", "LGPL-3.0-or-later", "解码与 MP3 编码（独立进程）"),
     ("Inter（字体）", "OFL-1.1", "界面西文与数字（app/ui/assets/fonts）"),
     ("Noto Serif SC（字体）", "OFL-1.1", "衬线标题（app/ui/assets/fonts）"),
 ]
+
+LEGAL_NOTE = """\
+【许可】
+- 本程序是个人业余作品，源码公开但不是 OSI 定义的开源软件：
+  代码与文档按 PolyForm Noncommercial 1.0.0 授权，非商业用途免费；
+  商业使用（含公司内部生产经营）需单独取得书面授权。
+- 第三方组件（Qt/PySide6、FFmpeg、PyTorch 等）按各自许可使用，
+  完整清单与义务见程序目录的 THIRD-PARTY-NOTICES.md，许可全文在 licenses/。
+- 模型权重不在本程序的许可范围内，其来源与许可状态见 docs/model-manifest.md。
+
+【你的内容】
+- 你导入的音频及其分离结果，版权归你（或原权利人）所有。
+  本程序不主张任何权利，不上传、不收集、不转存任何音频——全部处理都在本机完成。
+- 请确保你有权处理这些音频（拥有版权、已获授权或属于合理使用）。
+  用本程序处理他人作品产生的侵权责任由你承担，作者不参与也不知悉你的
+  使用场景，不承担相关责任。
+
+【风险与免责】
+- 按"现状"提供，不提供任何明示或暗示的担保；不保证稳定，不承诺修复时限，
+  也不提供商业级支持。
+- 分离结果是统计模型的估计，可能有串音与伪影；提升 EQ 或叠加多轨可能削波；
+  导出时的"防止削波"只是兜底。
+- 请务必备份原始音频：磁盘故障、断电或程序缺陷都可能造成文件损坏或丢失。
+- 在法律允许的最大范围内，作者不对因使用或无法使用本程序造成的任何直接、
+  间接、附带或后果性损失（含数据丢失、利润损失）承担责任。
+- 本说明不构成法律意见；用于商业场景前请咨询律师。
+"""
 
 QUALITY_NOTE = """\
 分离结果是统计模型的估计值，不是精确的声道分离：
@@ -57,7 +85,7 @@ class AboutDialog(QDialog):
                  data_dir: Path, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"关于 {APP_NAME}")
-        self.setMinimumSize(680, 520)
+        self.setMinimumSize(720, 580)
         self._log_dir = Path(log_dir)
         self._data_dir = Path(data_dir)
 
@@ -83,6 +111,7 @@ class AboutDialog(QDialog):
         tabs.addTab(self._build_components(), "开源组件")
         tabs.addTab(self._build_models(models), "分离模型")
         tabs.addTab(self._build_text(QUALITY_NOTE), "分离质量声明")
+        tabs.addTab(self._build_text(LEGAL_NOTE), "许可与法律")
         tabs.addTab(self._build_text(PRIVACY_NOTE), "隐私")
 
         log_btn = QPushButton("打开日志目录")

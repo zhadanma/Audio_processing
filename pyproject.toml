@@ -1,6 +1,6 @@
 [project]
 name = "remee-music"
-version = "0.7.0"
+version = "0.8.0"
 description = "Remee Music：本地离线的音乐分轨处理桌面应用（导入 → AI 分离 → 逐轨调音/EQ → 导出）"
 requires-python = ">=3.12,<3.13"
 dependencies = [

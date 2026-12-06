@@ -84,13 +84,15 @@ def project_usage(project: Project, project_dir: Path) -> list[UsageItem]:
                                    size_bytes=size, files=files, kind=kind,
                                    removable=(kind in ("exports", "cache"))))
 
-    # 其余文件（project.json、波形缓存等）
+    # 其余文件（project.json、未被节点引用的旧文件等）
     accounted = sum(i.size_bytes for i in items)
+    accounted_files = sum(i.files for i in items)
     total, total_files = dir_size(project_dir)
     other = max(0, total - accounted)
     if other:
         items.append(UsageItem(key="other", label=OTHER_LABEL, path=project_dir,
-                               size_bytes=other, files=max(0, total_files),
+                               size_bytes=other,
+                               files=max(0, total_files - accounted_files),
                                kind="other", removable=False))
 
     items.sort(key=lambda i: i.size_bytes, reverse=True)

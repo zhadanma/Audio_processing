@@ -30,6 +30,24 @@ def test_create_refuses_existing_nonempty(tmp_path):
         ProjectStore.create(tmp_path, "dup", make_source())
 
 
+def test_reimport_same_name_clears_stale_stems(tmp_path):
+    """同名重新导入：旧分轨与缓存要被清掉，用户文件（original/exports）不能动。"""
+    store, _project = ProjectStore.create(tmp_path, "Song", make_source())
+    (store.dir / "stems" / "old").mkdir(parents=True)
+    (store.dir / "stems" / "old" / "vocals.flac").write_bytes(b"x" * 32)
+    (store.dir / "cache" / "peaks.npz").write_bytes(b"x")
+    (store.dir / "exports" / "mix.wav").write_bytes(b"x")
+    (store.dir / "original" / "song.mp3").write_bytes(b"x")
+
+    store2, _project2 = ProjectStore.create(tmp_path, "Song", make_source(),
+                                            overwrite=True)
+    assert store2.dir == store.dir
+    assert not any((store.dir / "stems").rglob("*.flac"))
+    assert not any((store.dir / "cache").iterdir())
+    assert (store.dir / "exports" / "mix.wav").exists()
+    assert (store.dir / "original" / "song.mp3").exists()
+
+
 def test_save_load_roundtrip(tmp_path):
     store, project = ProjectStore.create(tmp_path, "Song", make_source())
     project.mix.tracks["vocals"] = TrackMix(gain_db=-6.0, muted=True)

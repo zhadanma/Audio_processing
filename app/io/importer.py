@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,8 @@ import soundfile as sf
 import soxr
 
 from app.io.ffmpeg import MediaInfo, decode_to_wav, probe
+
+log = logging.getLogger("app.import")
 
 TARGET_SR = 44100
 SUPPORTED_EXT = {".wav", ".flac", ".ogg", ".aiff", ".aif", ".mp3", ".m4a", ".aac", ".wma"}
@@ -99,6 +102,9 @@ def _load_with_soundfile(path: Path) -> tuple[np.ndarray, int] | None:
         data, sr = sf.read(str(path), dtype="float32", always_2d=True)
         return data, sr
     except Exception:
+        # 正常：m4a/aac 等格式 soundfile 读不了，会转 ffmpeg。
+        # 但如果 ffmpeg 也不可用，调用方只会报"缺 ffmpeg"，所以这里留一条原因。
+        log.debug("soundfile 读取失败，转用 ffmpeg：%s", path, exc_info=True)
         return None
 
 

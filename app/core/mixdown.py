@@ -240,7 +240,10 @@ def _copy_with_scale(src: Path, dst: Path, subtype: str, scale: float,
 
 
 def _write_mp3(src: Path, dst: Path, scale: float, ffmpeg: Path) -> None:
-    """先写一份应用过衰减的 16-bit WAV，再交给 ffmpeg 编码（避免滤镜参数转义）。"""
+    """先写一份应用过衰减的 16-bit WAV，再交给 ffmpeg 编码（避免滤镜参数转义）。
+
+    `timeout` 是必要的：ffmpeg 卡住时导出线程会一直挂着，用户点取消也没用。
+    """
     tmp_wav = dst.with_suffix(".lame.tmp.wav")
     try:
         _copy_with_scale(src, tmp_wav, "PCM_16", scale, None, None)
@@ -248,7 +251,10 @@ def _write_mp3(src: Path, dst: Path, scale: float, ffmpeg: Path) -> None:
                "-i", str(tmp_wav), "-codec:a", "libmp3lame", "-b:a", "320k",
                str(dst)]
         log.info("ffmpeg 编码 MP3：%s", " ".join(cmd))
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        except subprocess.TimeoutExpired:
+            raise ExportFailed("MP3 编码超时（>30 分钟），已中止并清理临时文件。") from None
         if proc.returncode != 0:
             raise ExportFailed(f"ffmpeg 编码失败：{proc.stderr.strip()[:300]}")
     finally:

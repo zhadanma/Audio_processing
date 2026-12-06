@@ -1,0 +1,145 @@
+Remee Music — 许可与使用条款 / License
+=====================================
+
+> 一句话：**非商业用途免费，商业用途需单独书面授权。**
+> 本项目是个人业余作品、源码公开（source-available），**不是** OSI 定义的开源软件；
+> "免费"不等于"可以随便商用"。
+
+## 1. 授权范围
+
+本仓库中的**源代码、脚本、构建配置与文档**（下称"本软件"）按
+**PolyForm Noncommercial License 1.0.0** 授权。英文原文见本文件后半部分，
+中文摘要仅为方便阅读，若两者冲突以英文原文为准。
+
+**你可以（非商业目的）**
+
+- 在个人电脑上使用、学习、修改本软件；
+- 用于研究、实验、个人创作、业余爱好、私人娱乐；
+- 复制并分发本软件或其修改版，前提是随附本许可全文（或指向本许可的 URL）
+  以及下面这行 Required Notice。
+
+**你不可以（未经书面授权）**
+
+- 将本软件（含修改版）用于任何**商业目的**，包括但不限于：付费软件或服务、
+  公司/工作室的日常生产经营、随商业硬件预装、用本软件提供收费的代分离、
+  混音或培训服务、把本软件嵌入商业产品或商业工作流；
+- 移除、替换或规避本许可条款；
+- 用作者名义为衍生品背书。
+
+**商业使用**（包括公司内部使用）需要单独取得书面授权：请通过本仓库所在
+代码托管平台提交 Issue 或联系仓库维护者。
+
+## 2. 不在本许可范围内的东西
+
+- **模型权重**（`models/` 目录）不在本仓库、也**不随本许可分发**。
+  其来源与许可状态见 `docs/model-manifest.md`；其中一级分离权重许可仍为
+  `unknown`，使用或分发前请自行取得权利人许可。
+- **第三方组件**（Qt/PySide6、FFmpeg、PyTorch、numpy 等）仍按各自的许可，
+  见 `THIRD-PARTY-NOTICES.md` 与 `licenses/` 目录。本许可不改变、也不替代它们。
+
+## 3. 用户内容与版权（重要）
+
+- 你导入、分离、试听、导出的**音频及其分离结果，版权归你（或原权利人）所有**；
+  本项目不主张任何权利，也不上传、不收集、不转存到开发者可访问的地方——
+  所有处理都在你自己的电脑上完成。
+- 你应当确保**你有权处理这些音频**（例如拥有版权，或已获得授权，或属于
+  合理使用范围）。使用本软件处理他人作品所产生的侵权责任由**你**承担。
+- 作者不参与、也不知悉你的具体使用场景，**不对你使用本软件产生的任何侵权、
+  纠纷或损失承担责任**。
+
+## 4. 免责与风险提示
+
+- 本软件按**"现状"**提供，不提供任何明示或暗示的担保，包括但不限于
+  适销性、特定用途适用性与不侵权担保。
+- **不保证稳定**：这是业余项目，可能存在崩溃、卡死、导出失败、项目文件损坏
+  等缺陷；作者不承诺修复时限，也不提供商业级支持。
+- **请务必备份原始音频**。分离结果、导出文件与项目目录都可能因磁盘、断电、
+  程序缺陷而丢失或损坏，作者不承担数据丢失责任。
+- 分离结果由统计模型估计得出，**不是精确的声道分离**：会残留其它乐器或人声，
+  也可能出现相位/音色伪影。是否可用于你的用途，需你自行判断。
+- 提升 EQ、叠加多轨可能造成削波；导出时的"防止削波"只是兜底，不保证听感。
+- 在法律允许的最大范围内，作者不对因使用或无法使用本软件导致的任何直接、
+  间接、附带、特殊或后果性损失（含数据丢失、利润损失、业务中断）承担责任。
+
+## 5. 其他
+
+- 本文件**不构成法律意见**。若你要把它用于商业场景，请咨询律师。
+- 若本许可的任何条款被认定不可执行，其余条款仍然有效。
+
+Required Notice: Copyright (c) 2026 Remee Music contributors
+
+---
+
+# PolyForm Noncommercial License 1.0.0
+
+<https://polyformproject.org/licenses/noncommercial/1.0.0>
+
+## Acceptance
+
+In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
+
+## Copyright License
+
+The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose. However, you may only distribute the software according to [Distribution License](#distribution-license) and make changes or new works based on the software according to [Changes and New Works License](#changes-and-new-works-license).
+
+## Distribution License
+
+The licensor grants you an additional copyright license to distribute copies of the software. Your license to distribute covers distributing the software with changes and new works permitted by [Changes and New Works License](#changes-and-new-works-license).
+
+## Notices
+
+You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software. For example:
+
+> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
+
+## Changes and New Works License
+
+The licensor grants you an additional copyright license to make changes and new works based on the software for any permitted purpose.
+
+## Patent License
+
+The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
+
+## Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+## Personal Uses
+
+Personal use for research, experiment, and testing for the benefit of public knowledge, personal study, private entertainment, hobby projects, amateur pursuits, or religious observance, without any anticipated commercial application, is use for a permitted purpose.
+
+## Noncommercial Organizations
+
+Use by any charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization, or government institution is use for a permitted purpose regardless of the source of funding or obligations resulting from the funding.
+
+## Fair Use
+
+You may have "fair use" rights for the software under the law. These terms do not limit them.
+
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting licenses to anyone else. These terms do not imply any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice. Otherwise, all your licenses end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these terms, and the **software** is the software the licensor makes available under these terms.
+
+**You** refers to the individual or entity agreeing to these terms.
+
+**Your company** is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all organizations that have control over, are under the control of, or are under common control with that organization. **Control** means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise. Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the software under these terms.
+
+**Use** means anything you do with the software requiring one of your licenses.

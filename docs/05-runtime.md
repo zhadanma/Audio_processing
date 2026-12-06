@@ -17,11 +17,9 @@ Audio_processing/
 │   ├── msst/                  # 推理引擎 Music-Source-Separation-Training（git 克隆）
 │   └── ffmpeg/                # ffmpeg.exe / ffprobe.exe（静态 LGPL 构建）
 ├── models/                    # 模型权重（带 SHA256 清单，见 model-manifest.md）
-│   ├── htdemucs_6s.th
 │   ├── drumsep/model_drumsep_htdemucs.th
 │   └── roformer/
-│       ├── sw6/               # 一级分离（默认）
-│       └── bs_roformer_ep317/ # 2 轨级联（实验）
+│       └── sw6/               # 一级分离（6 轨，唯一一级模型）
 └── app/                       # 应用代码
 ```
 

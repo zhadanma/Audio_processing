@@ -29,7 +29,7 @@ class ModelSpec:
     name: str
     purpose: str
     files: tuple[ModelFile, ...]
-    wired: bool = True           # 是否已经接入应用（False = 仅保留素材）
+    wired: bool = True           # 是否已接入应用（预留：将来加回退模型时用）
     license_note: str = ""
 
 
@@ -54,15 +54,18 @@ class ModelStatus:
 
 def _sha(name: str) -> str:
     return {
-        "htdemucs_6s": "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd",
         "sw6": "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e",
-        "ep317": "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa",
         "drumsep": "aefaa8543c9b9c75e22f5f32b53ab86dfe416457849af1383ff1aef83401423f",
     }[name]
 
 
 def build_registry(root: Path, models_dir: Path) -> list[ModelSpec]:
-    """按项目布局构造模型清单（路径随 `models_dir` 变化）。"""
+    """按项目布局构造模型清单（路径随 `models_dir` 变化）。
+
+    只列**真正参与分离**的两个模型。M0 选型阶段用过的备选
+    （htdemucs_6s、BS-RoFormer 2 轨）已随权重一起移除：它们的适配器从未接入，
+    留着只会让"模型缺失"的提示变吵，还平白占 ~660 MB。
+    """
     root = Path(root)
     models = Path(models_dir)
     msst = root / "vendor" / "msst"
@@ -89,30 +92,6 @@ def build_registry(root: Path, models_dir: Path) -> list[ModelSpec]:
                           167400043, _sha("drumsep")),
             ),
             license_note="以权重发布页为准，待复核",
-        ),
-        ModelSpec(
-            key="htdemucs_6s",
-            name="htdemucs_6s",
-            purpose="一级分离的传统模型（当前未接入界面，作回退对照）",
-            files=(
-                ModelFile("权重", models / "htdemucs_6s.th",
-                          54996327, _sha("htdemucs_6s")),
-            ),
-            wired=False,
-            license_note="MIT，可分发（需署名）",
-        ),
-        ModelSpec(
-            key="bs_roformer_ep317",
-            name="BS-RoFormer 2 轨",
-            purpose="级联第一级（人声/伴奏），当前未接入界面",
-            files=(
-                ModelFile("配置", models / "roformer" / "bs_roformer_ep317" / "config.yaml",
-                          2273),
-                ModelFile("权重", models / "roformer" / "bs_roformer_ep317" / "model.ckpt",
-                          639331213, _sha("ep317")),
-            ),
-            wired=False,
-            license_note="许可未标注，发布前必须澄清",
         ),
     ]
 

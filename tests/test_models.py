@@ -17,14 +17,13 @@ def test_registry_paths_follow_models_dir(tmp_path):
     root = Path(__file__).resolve().parents[1]
     models = tmp_path / "custom_models"
     registry = {spec.key: spec for spec in build_registry(root, models)}
-    assert set(registry) == {"bs_roformer_sw6", "drumsep_htdemucs",
-                             "htdemucs_6s", "bs_roformer_ep317"}
+    assert set(registry) == {"bs_roformer_sw6", "drumsep_htdemucs"}
     sw6 = registry["bs_roformer_sw6"]
     assert sw6.files[1].path == models / "roformer" / "sw6" / "model.ckpt"
     # DrumSep 的配置在 vendor/msst 下，不随 models_dir 变化
     assert registry["drumsep_htdemucs"].files[0].path == (
         root / "vendor" / "msst" / "configs" / "config_drumsep.yaml")
-    assert registry["htdemucs_6s"].wired is False
+    assert all(spec.wired for spec in registry.values())
 
 
 def make_spec(tmp_path, *, create: bool = True) -> ModelSpec:
@@ -75,9 +74,8 @@ def test_controller_model_report_has_all_models(tmp_path, qapp):
     from tests.test_controller import make_controller
     controller = make_controller(tmp_path)
     report = controller.model_report()
-    assert len(report) == 4
-    assert {s.key for s in report} == {"bs_roformer_sw6", "drumsep_htdemucs",
-                                       "htdemucs_6s", "bs_roformer_ep317"}
+    assert len(report) == 2
+    assert {s.key for s in report} == {"bs_roformer_sw6", "drumsep_htdemucs"}
     assert all(s.spec.purpose for s in report)
     controller.shutdown()
 
