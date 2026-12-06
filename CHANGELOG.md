@@ -100,7 +100,7 @@
 - 空状态「导入音频…」按钮无反应（`EmptyState.importRequested` 未接线）。
 - 波形时间轴出现「0, 0:01, 1, 0:02」重复标注 → 只输出一层刻度。
 
-## [0.4.0] - 2026-12-04
+## 0.4.0 - 2026-12-04
 
 ### 变更
 
@@ -109,7 +109,7 @@
   **移除 QtWebEngine / three.js**。只改外观，信号接线与波形管线不变。
 - 内置 Inter / Noto Serif SC 字体（OFL-1.1）。
 
-## [0.3.0] - 2026-12-01
+## 0.3.0 - 2026-12-01
 
 ### 新增
 
@@ -118,7 +118,7 @@
 - 磁盘占用管理：按级查看体积、删除某一级分离结果。
 - A/B 循环、波形缓存、长音频保护、模型状态与 SHA256 校验、首次运行自检、关于页。
 
-## [0.2.0] - 2026-12-01
+## 0.2.0 - 2026-12-01
 
 ### 新增
 
@@ -126,7 +126,7 @@
 - 播放与导出共用同一个 `Mixer`（试听 = 导出）；预渲染线程 + 有界队列避免爆音。
 - 导出 WAV 16/24-bit、FLAC、MP3（内置 ffmpeg），带峰值防削波、进度与取消。
 
-## [0.1.0] - 2026-12-01
+## 0.1.0 - 2026-12-01
 
 ### 新增
 
@@ -136,8 +136,7 @@
 [0.8.0]: https://github.com/zhadanma/Audio_processing/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/zhadanma/Audio_processing/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/zhadanma/Audio_processing/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/zhadanma/Audio_processing/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/zhadanma/Audio_processing/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/zhadanma/Audio_processing/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/zhadanma/Audio_processing/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/zhadanma/Audio_processing/releases/tag/v0.1.0
+[0.5.0]: https://github.com/zhadanma/Audio_processing/compare/fa06ce1...v0.5.0
+
+> 0.1.0–0.4.0 没有单独打 tag（当时的版本号只是文档里的里程碑），
+> 需要追溯可直接看提交历史；从 0.5.0 起每个版本都有 X.Y.Z 标签。
