@@ -132,7 +132,9 @@ class TrackRow(QWidget):
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight
                                       | Qt.AlignmentFlag.AlignVCenter)
 
-        # EQ 芯片：叶子轨才有；展开时高亮，EQ 真的在起作用时用强调色
+        # EQ 芯片：叶子轨才有；展开时高亮，EQ 真的在起作用时用强调色。
+        # 外面套一个固定宽度的容器：组行/预览轨没有芯片时也占住这一列，
+        # 否则它们的增益数值会比叶子行右移 32 px。
         self.eq_btn = QPushButton("EQ")
         self.eq_btn.setObjectName("eqChip")
         self.eq_btn.setFixedSize(26, 20)
@@ -142,6 +144,12 @@ class TrackRow(QWidget):
         self.eq_btn.setVisible(False)
         for prop in ("active", "expanded", "bypassed"):
             self.eq_btn.setProperty(prop, "false")
+        self.eq_slot = QWidget()
+        self.eq_slot.setFixedWidth(26)
+        slot_layout = QHBoxLayout(self.eq_slot)
+        slot_layout.setContentsMargins(0, 0, 0, 0)
+        slot_layout.setSpacing(0)
+        slot_layout.addWidget(self.eq_btn)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10 + 14 * spec.depth, 0, 10, 0)
@@ -152,7 +160,7 @@ class TrackRow(QWidget):
         layout.addWidget(self.solo_btn)
         layout.addWidget(self.slider, 1)
         layout.addWidget(self.value_label)
-        layout.addWidget(self.eq_btn)
+        layout.addWidget(self.eq_slot)
 
     # ---------- 内部 ----------
     @staticmethod
