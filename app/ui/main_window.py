@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.controller import AppController
-from app.core.mix_params import ResolvedMix
+from app.core.mix_params import SOURCE_KEY, ResolvedMix
 from app.core.mixdown import default_export_path
 from app.settings import Settings
 from app.ui import icons, motion, theme
@@ -498,14 +498,21 @@ class MainWindow(QMainWindow):
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.progress.setFixedWidth(200)
-        self.progress.setMaximumHeight(18)
-        self.progress.setFormat("%p%")
+        self.progress.setFixedWidth(180)
+        self.progress.setTextVisible(False)   # 百分比由右侧独立标签显示，避免文字被细条裁掉
         self.progress.setToolTip("当前任务进度")
         self.progress.hide()             # 空闲时不占视觉噪音
 
+        self.progress_pct = QLabel("")
+        self.progress_pct.setObjectName("progressPercent")
+        self.progress_pct.setFixedWidth(38)
+        self.progress_pct.setAlignment(Qt.AlignmentFlag.AlignRight
+                                       | Qt.AlignmentFlag.AlignVCenter)
+        self.progress_pct.hide()
+
         # 进度条放在设备控件左边：任务结束时它隐藏，右侧控件不会左右跳动
         bar.addPermanentWidget(self.progress)
+        bar.addPermanentWidget(self.progress_pct)
         bar.addPermanentWidget(self.device_label)
         bar.addPermanentWidget(self.device_combo)
 
@@ -831,8 +838,12 @@ class MainWindow(QMainWindow):
             self.act_export.setEnabled(False)
             return
         rows = self._track_rows(resolved)
-        self.track_panel.set_rows(rows)
-        self.act_export.setEnabled(bool(resolved.tracks))
+        preview = len(resolved.tracks) == 1 and resolved.tracks[0].key == SOURCE_KEY
+        self.track_panel.set_rows(rows, preview=preview)
+        has_stems = bool(self.controller is not None
+                         and self.controller.project is not None
+                         and self.controller.project.stems)
+        self.act_export.setEnabled(bool(resolved.tracks) and has_stems)
         self._refresh_drum_action()
         # 波形按面板顺序排列（组本身没有音轨），保证左右两侧一一对应
         leaves = {t.key: t for t in resolved.tracks}
@@ -901,10 +912,20 @@ class MainWindow(QMainWindow):
         self.waveform.set_tracks(list(items))
         if self.controller is not None:
             self.waveform.set_position(self.controller.engine.position_s)
-        self.statusBar().showMessage(f"波形就绪：{len(items)} 轨")
+        has_stems = bool(self.controller is not None
+                         and self.controller.project is not None
+                         and self.controller.project.stems)
+        if not has_stems and len(items) == 1:
+            # 还没分离：这是原始音频预览轨
+            self.statusBar().showMessage(
+                "原始音频已就绪 —— 可直接播放试听；点「分离」拆成 6 条轨")
+        else:
+            self.statusBar().showMessage(f"波形就绪：{len(items)} 轨")
 
     def _on_progress(self, fraction: float, message: str) -> None:
-        self.progress.setValue(int(max(0.0, min(1.0, fraction)) * 100))
+        percent = int(max(0.0, min(1.0, fraction)) * 100)
+        self.progress.setValue(percent)
+        self.progress_pct.setText(f"{percent}%")
         self.statusBar().showMessage(message)
 
     def _on_busy(self, busy: bool) -> None:
@@ -918,11 +939,15 @@ class MainWindow(QMainWindow):
         if busy:
             self.act_drums.setEnabled(False)
             self.progress.setValue(0)
+            self.progress_pct.setText("0%")
             self.progress.show()
+            self.progress_pct.show()
         else:
             self._refresh_drum_action()
             self.progress.setValue(100)
+            self.progress_pct.setText("100%")
             self.progress.hide()
+            self.progress_pct.hide()
 
     def _on_playback_state(self, playing: bool) -> None:
         self.transport.set_playing(playing)
@@ -938,9 +963,11 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "长音频提示", message)
     def _on_export_started(self) -> None:
         self.progress.setValue(0)
+        self.progress_pct.setText("0%")
 
     def _on_export_finished(self, result) -> None:
         self.progress.setValue(100)
+        self.progress_pct.setText("100%")
         if isinstance(result, list):
             names = "\n".join(r.path.name for r in result[:8])
             more = f"\n… 共 {len(result)} 个文件" if len(result) > 8 else ""

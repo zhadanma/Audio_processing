@@ -315,13 +315,16 @@ QSlider#positionSlider::groove:horizontal:hover {{ height: 6px; }}
 QSlider#positionSlider::sub-page:horizontal {{ background: {TEXT}; }}
 QSlider#positionSlider::handle:horizontal {{ width: 11px; height: 11px; margin: -4px 0; border-radius: 6px; }}
 
-/* ================= 进度条（发丝线式） ================= */
+/* ================= 进度条（状态栏：细条 + 独立百分比） ================= */
 QProgressBar {{
-    background: #242424; border: none; border-radius: 2px;
-    color: {TEXT_MUTED}; text-align: center; font-size: {SIZE_TINY}px;
-    min-height: 5px; max-height: 5px;
+    background: #242424; border: none; border-radius: 4px;
+    min-height: 8px; max-height: 8px;
 }}
-QProgressBar::chunk {{ background: {TEXT}; border-radius: 2px; }}
+QProgressBar::chunk {{ background: {TEXT}; border-radius: 4px; }}
+QLabel#progressPercent {{
+    font-family: {FONT_MONO}; font-size: {SIZE_CAPTION}px; color: {TEXT_MUTED};
+    background: transparent;
+}}
 
 /* ================= 表格 / 列表 / 选项卡 ================= */
 QTableWidget, QTableView {{
@@ -428,6 +431,9 @@ QLabel#loopRange {{ font-family: {FONT_MONO}; font-size: {SIZE_CAPTION}px; color
 /* ---- 轨道面板内部 ---- */
 QWidget#trackHeader {{ background: transparent; }}
 QLabel#panelCaption {{ color: {TEXT_MUTED}; font-size: {SIZE_CAPTION}px; background: transparent; }}
+QLabel#panelHint {{
+    color: {TEXT_MUTED}; font-size: {SIZE_CAPTION}px; background: transparent;
+}}
 QWidget#trackRow {{
     background: transparent;
     border: none; border-bottom: 1px solid #242424;

@@ -22,6 +22,11 @@ from app.project.schema import MixState, Project, StemNode, TrackMix
 # 叶子轨在 MixState.tracks 里的键前缀；组用 node_key 本身作键
 LEAF_SEP = ":"
 
+# 还没分离时，用原始音频当作"预览轨"，让用户可以看波形、试听整首歌
+SOURCE_KEY = "source:original"
+SOURCE_NODE = "source"
+SOURCE_STEM = "original"
+
 
 def leaf_key(node_key: str, stem_key: str) -> str:
     return f"{node_key}{LEAF_SEP}{stem_key}"
@@ -150,11 +155,31 @@ def collect_specs(project: Project, project_dir: Path) -> list[TrackSpec]:
     return specs
 
 
+def source_specs(project: Project, project_dir: Path) -> list[TrackSpec]:
+    """还没分离时的"预览轨"：把归一化后的原始音频当作一条轨。
+
+    - 优先用导入时落盘的 `original/normalized.wav`（44.1 kHz / 立体声 / float），
+      与分离输入完全一致，波形与播放使用同一份数据；
+    - 没有归一化文件时退回项目记录的源文件（老项目 / 手工构造的项目）；
+    - 两个都不存在就返回空（界面维持空状态）。
+    """
+    base = Path(project_dir)
+    candidates = [base / "original" / "normalized.wav", base / project.source.path]
+    path = next((candidate for candidate in candidates if candidate.exists()), None)
+    if path is None:
+        return []
+    return [TrackSpec(key=SOURCE_KEY, node_key=SOURCE_NODE, stem_key=SOURCE_STEM,
+                      label=SOURCE_STEM, path=path, peak_scale=1.0, ancestors=())]
+
+
 def resolve_mix(project: Project, project_dir: Path,
                 master_gain_db: float | None = None) -> ResolvedMix:
     """计算每条叶子轨的有效增益/静音/独奏。"""
     mix = project.mix or MixState()
     specs = collect_specs(project, project_dir)
+    if not specs:
+        # 还没分离：用原始音频当预览轨，未导入/源文件缺失时为空
+        specs = source_specs(project, project_dir)
 
     # 独奏是全局开关：任意一条轨（含组）独奏，其余全部静音
     any_solo = any(m.soloed for m in mix.tracks.values())

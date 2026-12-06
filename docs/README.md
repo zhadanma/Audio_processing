@@ -75,7 +75,18 @@ $env:QT_QPA_PLATFORM='offscreen'
 
 ## 版本
 
-当前 **v0.4.0**（M1 + M2 完成，M3 收尾，前端重设计 v2 已落地）。
+当前 **v0.5.0**（M1 + M2 完成，M3 收尾，前端重设计 v2 + 未分离预览轨）。
+
+## 2026-12-06 修复与增强
+
+- ✅ **状态栏进度条**：5px 细条装不下百分比文字（只露出半个数字）→ 改为 8px 细条 +
+  独立等宽百分比标签（`QLabel#progressPercent`），分离/导出共用
+- ✅ **空状态「导入音频…」无反应**：`EmptyState.importRequested` 没有接到
+  `TrackPanel.importRequested`，补上连接并加回归测试
+- ✅ **未分离时预览原始音频**：`resolve_mix()` 在没有任何 stem 时返回一条
+  `source:original` 预览轨（指向 `original/normalized.wav`）；导入后立刻能看整首歌波形、
+  直接播放，左侧显示「原始音频」行；首次分离完成后自动消失；
+  此时 `can_export()` 为 `False`，不会误导出未处理的原曲
 
 ## 2026-12-04 前端重设计 v2
 

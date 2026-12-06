@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 
 import pyqtgraph as pg
@@ -35,6 +36,7 @@ STEM_COLORS = {
     "snare": "#B89A72",
     "toms": "#A89878",
     "cymbals": "#B0AA80",
+    "original": "#9EA9BC",     # 未分离时的预览轨（原始音频）
 }
 REBUILD_DELAY_MS = 40      # 缩放/拖动时合并重建
 WAVE_BG = "#101010"        # 与主题窗口底一致（theme.BG_WINDOW）
@@ -49,16 +51,37 @@ def color_for(key: str) -> str:
 
 
 class TimeAxis(pg.AxisItem):
-    """横轴按 mm:ss 显示。"""
+    """横轴按 mm:ss 显示；刻度只取一层，避免 pyqtgraph 多级刻度重复标注。"""
+
+    # 可选的刻度间隔（秒），从密到疏
+    _STEPS = (0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600)
+
+    def tickValues(self, minVal, maxVal, size):        # noqa: N802
+        span = maxVal - minVal
+        if span <= 0 or size <= 0:
+            return []
+        target = max(1.0, size / 110.0)                # 约每 110 px 一个刻度
+        raw = span / target
+        step = next((s for s in self._STEPS if s >= raw), self._STEPS[-1])
+        start = math.floor(minVal / step) * step
+        values: list[float] = []
+        value = start
+        while value <= maxVal + step * 1e-6:
+            if value >= 0:
+                values.append(round(float(value), 6))
+            value += step
+        return [(step, values)]
 
     def tickStrings(self, values, scale, spacing):      # noqa: N802
         out = []
         for v in values:
             if v < 0:
                 out.append("")
-                continue
-            m, s = divmod(int(round(v)), 60)
-            out.append(f"{m}:{s:02d}" if spacing >= 1 else f"{int(v)}")
+            elif spacing >= 1:
+                m, s = divmod(int(round(v)), 60)
+                out.append(f"{m}:{s:02d}")
+            else:
+                out.append(f"{v:.2f}".rstrip("0").rstrip("."))
         return out
 
 

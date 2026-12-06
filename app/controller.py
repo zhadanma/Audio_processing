@@ -131,10 +131,13 @@ class AppController(QObject):
                 self.longAudioWarning.emit(hint)
 
             if result.warnings:
-                self.statusChanged.emit("导入完成（" + "；".join(result.warnings) + "）")
+                self.statusChanged.emit(
+                    "导入完成（" + "；".join(result.warnings)
+                    + "）—— 可直接播放原始音频，分离后可分轨调节")
             else:
                 self.statusChanged.emit(
-                    f"导入完成：{project.name}，{result.duration_s:.0f} 秒")
+                    f"导入完成：{project.name}，{result.duration_s:.0f} 秒"
+                    " —— 可直接播放原始音频，分离后可分轨调节")
             return True
         except Exception as exc:
             log.exception("导入失败")
@@ -367,7 +370,10 @@ class AppController(QObject):
         return find_binary("ffmpeg", self.settings.ffmpeg_path)
 
     def can_export(self) -> bool:
-        return bool(self._resolved and self._resolved.tracks) and not self._is_busy()
+        # 未分离时只有"原始音频"预览轨，不提供导出（避免误导出未处理的原曲）
+        has_stems = bool(self.project is not None and self.project.stems)
+        return (has_stems and bool(self._resolved and self._resolved.tracks)
+                and not self._is_busy())
 
     def start_export(self, out_path: Path, fmt: str, normalize_peak: bool,
                      stem_keys: list[str] | None = None,
@@ -378,6 +384,10 @@ class AppController(QObject):
         """
         if self._resolved is None or not self._resolved.tracks:
             self.errorOccurred.emit("还没有可导出的音轨，请先分离。")
+            return False
+        if not (self.project is not None and self.project.stems):
+            # 只剩"原始音频"预览轨：不允许导出未处理的原曲
+            self.errorOccurred.emit("请先完成分离，再导出。")
             return False
         if self._is_busy():
             self.errorOccurred.emit("已有任务在进行中。")

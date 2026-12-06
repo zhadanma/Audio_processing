@@ -200,7 +200,7 @@ set_track_mix(key: str, *, gain_db: float | None = None,
 ### 3.5 导出
 
 ```python
-can_export() -> bool
+can_export() -> bool          # 没有任何 stem 时为 False（只剩原始音频预览轨时不允许导出）
 start_export(out_path: Path, fmt: str, normalize_peak: bool,
              stem_keys: list[str] | None = None,
              apply_gain: bool = True) -> bool
@@ -369,6 +369,19 @@ class ResolvedTrack:
 **渲染轨道面板时**：显示名用 `spec.label`（当前是英文 stem 名，中文映射在 `app/ui/track_panel.py:STEM_LABELS`，
 新前端可以直接搬这张表）；增益滑块显示 `project.mix.tracks[key].gain_db`（**自身增益**，不是有效增益）；
 `gain_db`（有效）、`audible` 用于混音，不用来显示。
+
+> **未分离时的"原始音频预览轨"**（2026-12-06 新增）：项目还没有任何 stem 时，
+> `resolve_mix()` 会返回**一条**合成轨：
+>
+> - `key = "source:original"`，`spec.stem_key = "original"`，`spec.label = "original"`；
+> - `path` 指向 `original/normalized.wav`（导入时统一过的 44.1 kHz 立体声），
+>   缺失时退回 `project.source.path`；
+> - 它照常参与播放，因此"导入后即可看波形、试听整首歌"；
+> - 但 `can_export()` 在没有任何 stem 时返回 `False`，导出按钮应保持禁用；
+> - 第一次分离完成后该轨自动消失（`project.mix` 会被重置）。
+>
+> 新前端若自己实现轨道列表，需要给 `original` 一个中文名（如"原始音频"），
+> 并且不要把它当成可导出的分轨。
 
 ### 5.5 `PeakEnvelope`（波形数据）
 

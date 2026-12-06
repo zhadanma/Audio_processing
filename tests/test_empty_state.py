@@ -8,6 +8,12 @@ from app.ui import motion
 from app.ui.empty_state import EmptyOverlay, WaveBackdrop
 
 
+@pytest.fixture(autouse=True)
+def _animations_on(monkeypatch):
+    """默认假定系统允许动画；需要测"关闭动画"的用例再自己覆盖。"""
+    monkeypatch.setattr(motion, "animations_enabled", lambda: True)
+
+
 def test_motion_preference_returns_bool():
     assert isinstance(motion.animations_enabled(), bool)
 

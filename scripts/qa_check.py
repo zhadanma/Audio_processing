@@ -85,9 +85,16 @@ def run(cmd: list[str]) -> None:
 def gen_audio(seconds: float, out: Path, loop: bool = True) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y"]
-    if loop:
-        cmd += ["-stream_loop", "-1"]
-    cmd += ["-i", str(SONG), "-t", str(seconds), "-ac", "2", "-ar", "44100",
+    if SONG.exists():
+        if loop:
+            cmd += ["-stream_loop", "-1"]
+        cmd += ["-i", str(SONG)]
+    else:
+        # QA 素材缺失时用合成音，保证清单在任何机器上都能跑
+        print(f"[warn] 示例歌曲不存在，改用 440 Hz 合成音：{SONG}", flush=True)
+        cmd += ["-f", "lavfi", "-i",
+                f"sine=frequency=440:sample_rate=44100:duration={seconds}"]
+    cmd += ["-t", str(seconds), "-ac", "2", "-ar", "44100",
             "-c:a", "pcm_s16le", str(out)]
     run(cmd)
     return out

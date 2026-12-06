@@ -747,3 +747,40 @@ t=6.0s pos=0.19 mixer=0.21 queue=0 renderer_alive=False underruns=240
   同时 `install_exception_hook` 用 `logger.handlers[0]`（handler 实际挂在 root 上）→ 异常钩子自己报 IndexError。
   两处都已修，重跑真实启动路径无任何 stderr 异常。
 - 离屏截图核对：空态、6 轨项目、启动窗、导出/设置/关于/占用/最近项目/模型 6 个对话框、两级菜单。
+
+---
+
+## 2026-12-06 进度条 / 导入按钮 / 未分离预览
+
+**状态栏进度条只露出半个数字**
+
+- 根因：QSS 把 QProgressBar 压到 `max-height: 5px`，而 `%p%` 文字是 10px，被裁掉一半。
+- 修复：8px 细条 + 独立 `QLabel#progressPercent`（等宽 11px），`setTextVisible(False)`；
+  `_on_busy` / `_on_progress` / `_on_export_started` / `_on_export_finished` 同步显隐与数值。
+
+**空状态「导入音频…」点了没反应**
+
+- 根因：`TrackPanel` 定义了 `importRequested` 信号，但从未 emit；`EmptyState.importRequested`
+  没有接到它。
+- 修复：`self.empty_state.importRequested.connect(self.importRequested.emit)`，加单测。
+
+**未分离时预览原始音频（新增）**
+
+- `resolve_mix()` 在没有任何 stem 时返回一条 `source:original` 预览轨，
+  指向 `original/normalized.wav`（导入时统一过的 44.1 kHz 立体声，缺失时退回源文件）。
+- 引擎、波形、轨道面板、传输条全部复用现有链路，无新播放路径；首次分离完成时
+  `project.mix` 被重置，预览轨自动消失。
+- `can_export()` 增加 `project.stems` 条件：只剩预览轨时禁用导出，避免误导出未处理的原曲。
+- 状态栏在包络算完后提示「原始音频已就绪 —— 可直接播放试听；点「分离」拆成 6 条轨」。
+
+**验证**
+
+- 全量 206 个单测通过（新增 7 个：预览解析、导出禁用、窗口行、空状态按钮、进度标签、源缺失、时间轴刻度）。
+- 冒烟脚本实测：导入 5 s 测试音频 → 面板 1 行「原始音频」→ 波形 1 轨 → 静音播放 0.6 s 位置到 0.56 s、
+  0 underrun；e2e 全链路见当日报告。
+- 踩坑记录：新测试里构建 `MainWindow(controller)` 会触发 1.6 s 后的首次自检模态框，
+  整套测试挂起；测试内先 `controller.mark_selfcheck_done()`。
+- 顺带修：`TimeAxis` 以前交给 pyqtgraph 三层刻度，短音频（几秒）会出现「0, 0:01, 1, 0:02」这种重复标注；
+  改为只返回一层"约每 110 px 一个刻度"，短线显示 0:01/0:02，长曲显示 1:00/2:00。
+- 环境观察：本机 Windows「显示动画」当前是关闭的（SPI_GETCLIENTAREAANIMATION=0），
+  所以启动窗与入场动画会按设计跳过；想看到动画需在 设置 → 辅助功能 → 视觉效果 → 动画效果 打开。

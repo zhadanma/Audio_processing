@@ -29,6 +29,7 @@ STEM_LABELS = {
     "vocals": "人声", "drums": "鼓", "bass": "贝斯",
     "guitar": "吉他", "piano": "钢琴", "other": "其他",
     "kick": "底鼓", "snare": "军鼓", "toms": "嗵鼓", "cymbals": "镲片",
+    "original": "原始音频",
 }
 GAIN_MIN_DB = -60.0
 GAIN_MAX_DB = 12.0
@@ -294,20 +295,34 @@ class TrackPanel(QWidget):
         self.list_widget.setVisible(False)   # 初始为空：显示空状态卡片
 
         self.empty_state = EmptyState()
+        # 空状态里的「导入音频…」按钮 → 面板的 importRequested（主窗口接到 _on_import）
+        self.empty_state.importRequested.connect(self.importRequested.emit)
+
+        # 未分离时的提示：告诉用户"已导入、还没分离、可以直接听"
+        self.preview_hint = QLabel("已导入原始音频 · 未分离 —— 可直接试听，点「分离」拆成 6 轨")
+        self.preview_hint.setObjectName("panelHint")
+        self.preview_hint.setWordWrap(True)
+        self.preview_hint.setContentsMargins(10, 6, 10, 2)
+        self.preview_hint.hide()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.header)
+        layout.addWidget(self.preview_hint)
         layout.addWidget(self.list_widget, 1)
         layout.addWidget(self.empty_state, 1)
         self.setMinimumWidth(320)
 
     # ---------- 数据 ----------
-    def set_rows(self, specs: list[RowSpec]) -> None:
-        """按解析结果重建/更新行。键集合不变时只回填数值。"""
+    def set_rows(self, specs: list[RowSpec], *, preview: bool = False) -> None:
+        """按解析结果重建/更新行。键集合不变时只回填数值。
+
+        `preview=True` 表示当前只有"原始音频"预览轨（还没分离），显示提示行。
+        """
         self.empty_state.setVisible(not specs)
         self.list_widget.setVisible(bool(specs))
+        self.preview_hint.setVisible(bool(specs) and preview)
         keys = [s.key for s in specs]
         if keys == list(self.rows.keys()):
             self._specs = {s.key: s for s in specs}

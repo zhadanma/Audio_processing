@@ -74,3 +74,21 @@ def test_empty_tracks_hide_waveform(qapp):
     view = WaveformView()
     view.set_tracks([])
     assert view._wave_item.isVisible() is False
+
+
+def test_time_axis_has_single_tick_level(qapp):
+    """回归：pyqtgraph 默认返回 3 层刻度，短音频会出现 "0, 0:01, 1, 0:02" 这种重复标注。"""
+    from app.ui.waveform import TimeAxis
+
+    axis = TimeAxis(orientation="bottom")
+    long_levels = axis.tickValues(0, 340, 1000)
+    assert len(long_levels) == 1
+    spacing, values = long_levels[0]
+    assert spacing == 60
+    assert axis.tickStrings(values, 1.0, spacing)[:3] == ["0:00", "1:00", "2:00"]
+
+    short_levels = axis.tickValues(0, 5, 1000)
+    assert len(short_levels) == 1
+    spacing, values = short_levels[0]
+    assert spacing == 1
+    assert axis.tickStrings(values, 1.0, spacing)[:3] == ["0:00", "0:01", "0:02"]
